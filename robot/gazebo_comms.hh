@@ -11,7 +11,7 @@ class GazeboComms
 {
 public:
     // Set up the drive command publisher on `cmdVelTopic` (the diff-drive
-    // plugin in building_robot.sdf listens on /cmd_vel).
+    // plugin in robot.sdf listens on /cmd_vel).
     // Returns false if it couldn't be advertised.
     bool init(const std::string &cmdVelTopic = "/cmd_vel");
 

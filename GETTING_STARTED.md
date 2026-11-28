@@ -106,7 +106,12 @@ https://gazebosim.org/docs/latest/building_robot/
 https://gazebosim.org/api/transport/15/messages.html
 
 # Run world
-gz sim building_robot.sdf
+# world1.sdf includes the robot from robot.sdf. Gazebo only looks for included
+# files in the folders listed in GZ_SIM_RESOURCE_PATH, so add this project folder:
+export GZ_SIM_RESOURCE_PATH=$HOME/master/cheapbot
+gz sim world1.sdf
+# To make it permanent:
+echo 'export GZ_SIM_RESOURCE_PATH=$HOME/master/cheapbot' >> ~/.bashrc
 
 # Gz setup - this exposes gz command & make it permanent
 source /opt/ros/jazzy/setup.bash

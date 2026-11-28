@@ -1,0 +1,487 @@
+<?xml version="1.0" ?>
+<sdf version="1.10">
+    <world name="car_world">
+        <physics name="1ms" type="ignored">
+            <max_step_size>0.001</max_step_size>
+            <real_time_factor>1.0</real_time_factor>
+        </physics>
+        <plugin
+            filename="gz-sim-physics-system"
+            name="gz::sim::systems::Physics">
+        </plugin>
+        <plugin
+            filename="gz-sim-user-commands-system"
+            name="gz::sim::systems::UserCommands">
+        </plugin>
+        <plugin
+            filename="gz-sim-scene-broadcaster-system"
+            name="gz::sim::systems::SceneBroadcaster">
+        </plugin>
+        <plugin filename="gz-sim-imu-system"
+                name="gz::sim::systems::Imu">
+        </plugin>
+        <plugin
+            filename="gz-sim-sensors-system"
+            name="gz::sim::systems::Sensors">
+            <render_engine>ogre2</render_engine>
+        </plugin>
+        <light type="directional" name="sun">
+            <cast_shadows>true</cast_shadows>
+            <pose>0 0 10 0 0 0</pose>
+            <diffuse>0.8 0.8 0.8 1</diffuse>
+            <specular>0.2 0.2 0.2 1</specular>
+            <attenuation>
+                <range>1000</range>
+                <constant>0.9</constant>
+                <linear>0.01</linear>
+                <quadratic>0.001</quadratic>
+            </attenuation>
+            <direction>-0.5 0.1 -0.9</direction>
+        </light>
+        <!-- Right wall -->
+        <model name='wall_right'>
+            <static>true</static>
+            <pose>5 0 0 0 0 0</pose>
+            <link name='box'>
+                <visual name='visual'>
+                    <geometry>
+                        <box>
+                            <size>0.5 10.0 2.0</size>
+                        </box>
+                    </geometry>
+                    <material>
+                        <ambient>0.0 0.0 1.0 1</ambient>
+                        <diffuse>0.0 0.0 1.0 1</diffuse>
+                        <specular>0.0 0.0 1.0 1</specular>
+                    </material>
+                </visual>
+                <collision name='collision'>
+                    <geometry>
+                        <box>
+                            <size>0.5 10.0 2.0</size>
+                        </box>
+                    </geometry>
+                </collision>
+            </link>
+        </model>
+
+        <!-- Left wall -->
+        <model name='wall_left'>
+            <static>true</static>
+            <pose>-5 0 0 0 0 0</pose>
+            <link name='box'>
+                <visual name='visual'>
+                    <geometry>
+                        <box>
+                            <size>0.5 10.0 2.0</size>
+                        </box>
+                    </geometry>
+                    <material>
+                        <ambient>0.0 0.0 1.0 1</ambient>
+                        <diffuse>0.0 0.0 1.0 1</diffuse>
+                        <specular>0.0 0.0 1.0 1</specular>
+                    </material>
+                </visual>
+                <collision name='collision'>
+                    <geometry>
+                        <box>
+                            <size>0.5 10.0 2.0</size>
+                        </box>
+                    </geometry>
+                </collision>
+            </link>
+        </model>
+
+        <!-- Top wall -->
+        <model name='wall_top'>
+            <static>true</static>
+            <pose>0 5 0 0 0 1.5708</pose>
+            <link name='box'>
+                <visual name='visual'>
+                    <geometry>
+                        <box>
+                            <size>0.5 10.0 2.0</size>
+                        </box>
+                    </geometry>
+                    <material>
+                        <ambient>0.0 0.0 1.0 1</ambient>
+                        <diffuse>0.0 0.0 1.0 1</diffuse>
+                        <specular>0.0 0.0 1.0 1</specular>
+                    </material>
+                </visual>
+                <collision name='collision'>
+                    <geometry>
+                        <box>
+                            <size>0.5 10.0 2.0</size>
+                        </box>
+                    </geometry>
+                </collision>
+            </link>
+        </model>
+
+        <!-- Bottom wall -->
+        <model name='wall_bottom'>
+            <static>true</static>
+            <pose>0 -5 0 0 0 1.5708</pose>
+            <link name='box'>
+                <visual name='visual'>
+                    <geometry>
+                        <box>
+                            <size>0.5 10.0 2.0</size>
+                        </box>
+                    </geometry>
+                    <material>
+                        <ambient>0.0 0.0 1.0 1</ambient>
+                        <diffuse>0.0 0.0 1.0 1</diffuse>
+                        <specular>0.0 0.0 1.0 1</specular>
+                    </material>
+                </visual>
+                <collision name='collision'>
+                    <geometry>
+                        <box>
+                            <size>0.5 10.0 2.0</size>
+                        </box>
+                    </geometry>
+                </collision>
+            </link>
+        </model>
+        <model name="ground_plane">
+            <static>true</static>
+            <link name="link">
+                <collision name="collision">
+                <geometry>
+                    <plane>
+                    <normal>0 0 1</normal>
+                    </plane>
+                </geometry>
+                </collision>
+                <visual name="visual">
+                <geometry>
+                    <plane>
+                    <normal>0 0 1</normal>
+                    <size>100 100</size>
+                    </plane>
+                </geometry>
+                <material>
+                    <ambient>0.8 0.8 0.8 1</ambient>
+                    <diffuse>0.8 0.8 0.8 1</diffuse>
+                    <specular>0.8 0.8 0.8 1</specular>
+                </material>
+                </visual>
+            </link>
+        </model>
+        <!-- ================= Furniture =================
+             The lidar scans in a flat ring about 0.9 m above the floor,
+             so only furniture taller than that shows up in scans.
+             Everything is kept 2+ m from the robot's start so it can
+             turn on the spot. -->
+        <!-- Bookshelf against the north wall, 2.0 m tall: the lidar sees it. -->
+        <model name='bookshelf'>
+            <static>true</static>
+            <pose>-2.5 4.5 0 0 0 0</pose>
+            <link name='link'>
+                <collision name='body_collision'>
+                    <pose>0 0 1.0 0 0 0</pose>
+                    <geometry><box><size>2.0 0.4 2.0</size></box></geometry>
+                </collision>
+                <visual name='body_visual'>
+                    <pose>0 0 1.0 0 0 0</pose>
+                    <geometry><box><size>2.0 0.4 2.0</size></box></geometry>
+                    <material>
+                        <ambient>0.35 0.22 0.12 1</ambient>
+                        <diffuse>0.35 0.22 0.12 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Wardrobe against the east wall, 2.0 m tall: the lidar sees it. -->
+        <model name='wardrobe'>
+            <static>true</static>
+            <pose>4.4 3.0 0 0 0 0</pose>
+            <link name='link'>
+                <collision name='body_collision'>
+                    <pose>0 0 1.0 0 0 0</pose>
+                    <geometry><box><size>0.6 1.6 2.0</size></box></geometry>
+                </collision>
+                <visual name='body_visual'>
+                    <pose>0 0 1.0 0 0 0</pose>
+                    <geometry><box><size>0.6 1.6 2.0</size></box></geometry>
+                    <material>
+                        <ambient>0.9 0.9 0.88 1</ambient>
+                        <diffuse>0.9 0.9 0.88 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Sofa against the west wall. The seat (0.45 m) is below the lidar; the 1.0 m backrest is not. -->
+        <model name='sofa'>
+            <static>true</static>
+            <pose>-4.25 0 0 0 0 0</pose>
+            <link name='link'>
+                <collision name='seat_collision'>
+                    <pose>0 0 0.225 0 0 0</pose>
+                    <geometry><box><size>0.9 2.2 0.45</size></box></geometry>
+                </collision>
+                <visual name='seat_visual'>
+                    <pose>0 0 0.225 0 0 0</pose>
+                    <geometry><box><size>0.9 2.2 0.45</size></box></geometry>
+                    <material>
+                        <ambient>0.25 0.35 0.55 1</ambient>
+                        <diffuse>0.25 0.35 0.55 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='backrest_collision'>
+                    <pose>-0.35 0 0.5 0 0 0</pose>
+                    <geometry><box><size>0.2 2.2 1.0</size></box></geometry>
+                </collision>
+                <visual name='backrest_visual'>
+                    <pose>-0.35 0 0.5 0 0 0</pose>
+                    <geometry><box><size>0.2 2.2 1.0</size></box></geometry>
+                    <material>
+                        <ambient>0.25 0.35 0.55 1</ambient>
+                        <diffuse>0.25 0.35 0.55 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='arm_left_collision'>
+                    <pose>0 1.0 0.325 0 0 0</pose>
+                    <geometry><box><size>0.9 0.2 0.65</size></box></geometry>
+                </collision>
+                <visual name='arm_left_visual'>
+                    <pose>0 1.0 0.325 0 0 0</pose>
+                    <geometry><box><size>0.9 0.2 0.65</size></box></geometry>
+                    <material>
+                        <ambient>0.25 0.35 0.55 1</ambient>
+                        <diffuse>0.25 0.35 0.55 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='arm_right_collision'>
+                    <pose>0 -1.0 0.325 0 0 0</pose>
+                    <geometry><box><size>0.9 0.2 0.65</size></box></geometry>
+                </collision>
+                <visual name='arm_right_visual'>
+                    <pose>0 -1.0 0.325 0 0 0</pose>
+                    <geometry><box><size>0.9 0.2 0.65</size></box></geometry>
+                    <material>
+                        <ambient>0.25 0.35 0.55 1</ambient>
+                        <diffuse>0.25 0.35 0.55 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Coffee table in front of the sofa, 0.4 m tall: below the lidar, so it doesn't appear in scans. -->
+        <model name='coffee_table'>
+            <static>true</static>
+            <pose>-2.7 0 0 0 0 0</pose>
+            <link name='link'>
+                <collision name='top_collision'>
+                    <pose>0 0 0.375 0 0 0</pose>
+                    <geometry><box><size>0.6 1.2 0.05</size></box></geometry>
+                </collision>
+                <visual name='top_visual'>
+                    <pose>0 0 0.375 0 0 0</pose>
+                    <geometry><box><size>0.6 1.2 0.05</size></box></geometry>
+                    <material>
+                        <ambient>0.55 0.35 0.2 1</ambient>
+                        <diffuse>0.55 0.35 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='base_collision'>
+                    <pose>0 0 0.175 0 0 0</pose>
+                    <geometry><box><size>0.4 1.0 0.35</size></box></geometry>
+                </collision>
+                <visual name='base_visual'>
+                    <pose>0 0 0.175 0 0 0</pose>
+                    <geometry><box><size>0.4 1.0 0.35</size></box></geometry>
+                    <material>
+                        <ambient>0.55 0.35 0.2 1</ambient>
+                        <diffuse>0.55 0.35 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Dining table, 0.75 m tall: the top is below the lidar, so only the chairs' backs appear in scans. -->
+        <model name='dining_table'>
+            <static>true</static>
+            <pose>2.5 -3.4 0 0 0 0</pose>
+            <link name='link'>
+                <collision name='top_collision'>
+                    <pose>0 0 0.725 0 0 0</pose>
+                    <geometry><box><size>1.6 0.9 0.05</size></box></geometry>
+                </collision>
+                <visual name='top_visual'>
+                    <pose>0 0 0.725 0 0 0</pose>
+                    <geometry><box><size>1.6 0.9 0.05</size></box></geometry>
+                    <material>
+                        <ambient>0.55 0.35 0.2 1</ambient>
+                        <diffuse>0.55 0.35 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='leg0_collision'>
+                    <pose>0.72 0.38 0.35 0 0 0</pose>
+                    <geometry><box><size>0.06 0.06 0.7</size></box></geometry>
+                </collision>
+                <visual name='leg0_visual'>
+                    <pose>0.72 0.38 0.35 0 0 0</pose>
+                    <geometry><box><size>0.06 0.06 0.7</size></box></geometry>
+                    <material>
+                        <ambient>0.55 0.35 0.2 1</ambient>
+                        <diffuse>0.55 0.35 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='leg1_collision'>
+                    <pose>0.72 -0.38 0.35 0 0 0</pose>
+                    <geometry><box><size>0.06 0.06 0.7</size></box></geometry>
+                </collision>
+                <visual name='leg1_visual'>
+                    <pose>0.72 -0.38 0.35 0 0 0</pose>
+                    <geometry><box><size>0.06 0.06 0.7</size></box></geometry>
+                    <material>
+                        <ambient>0.55 0.35 0.2 1</ambient>
+                        <diffuse>0.55 0.35 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='leg2_collision'>
+                    <pose>-0.72 0.38 0.35 0 0 0</pose>
+                    <geometry><box><size>0.06 0.06 0.7</size></box></geometry>
+                </collision>
+                <visual name='leg2_visual'>
+                    <pose>-0.72 0.38 0.35 0 0 0</pose>
+                    <geometry><box><size>0.06 0.06 0.7</size></box></geometry>
+                    <material>
+                        <ambient>0.55 0.35 0.2 1</ambient>
+                        <diffuse>0.55 0.35 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='leg3_collision'>
+                    <pose>-0.72 -0.38 0.35 0 0 0</pose>
+                    <geometry><box><size>0.06 0.06 0.7</size></box></geometry>
+                </collision>
+                <visual name='leg3_visual'>
+                    <pose>-0.72 -0.38 0.35 0 0 0</pose>
+                    <geometry><box><size>0.06 0.06 0.7</size></box></geometry>
+                    <material>
+                        <ambient>0.55 0.35 0.2 1</ambient>
+                        <diffuse>0.55 0.35 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Chair at the dining table; its 1.0 m back faces the room. -->
+        <model name='chair_1'>
+            <static>true</static>
+            <pose>2.0 -2.55 0 0 0 0</pose>
+            <link name='link'>
+                <collision name='seat_collision'>
+                    <pose>0 0 0.225 0 0 0</pose>
+                    <geometry><box><size>0.45 0.45 0.45</size></box></geometry>
+                </collision>
+                <visual name='seat_visual'>
+                    <pose>0 0 0.225 0 0 0</pose>
+                    <geometry><box><size>0.45 0.45 0.45</size></box></geometry>
+                    <material>
+                        <ambient>0.55 0.35 0.2 1</ambient>
+                        <diffuse>0.55 0.35 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='back_collision'>
+                    <pose>0 0.2 0.725 0 0 0</pose>
+                    <geometry><box><size>0.45 0.05 0.55</size></box></geometry>
+                </collision>
+                <visual name='back_visual'>
+                    <pose>0 0.2 0.725 0 0 0</pose>
+                    <geometry><box><size>0.45 0.05 0.55</size></box></geometry>
+                    <material>
+                        <ambient>0.55 0.35 0.2 1</ambient>
+                        <diffuse>0.55 0.35 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Chair at the dining table; its 1.0 m back faces the room. -->
+        <model name='chair_2'>
+            <static>true</static>
+            <pose>3.0 -2.55 0 0 0 0</pose>
+            <link name='link'>
+                <collision name='seat_collision'>
+                    <pose>0 0 0.225 0 0 0</pose>
+                    <geometry><box><size>0.45 0.45 0.45</size></box></geometry>
+                </collision>
+                <visual name='seat_visual'>
+                    <pose>0 0 0.225 0 0 0</pose>
+                    <geometry><box><size>0.45 0.45 0.45</size></box></geometry>
+                    <material>
+                        <ambient>0.55 0.35 0.2 1</ambient>
+                        <diffuse>0.55 0.35 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='back_collision'>
+                    <pose>0 0.2 0.725 0 0 0</pose>
+                    <geometry><box><size>0.45 0.05 0.55</size></box></geometry>
+                </collision>
+                <visual name='back_visual'>
+                    <pose>0 0.2 0.725 0 0 0</pose>
+                    <geometry><box><size>0.45 0.05 0.55</size></box></geometry>
+                    <material>
+                        <ambient>0.55 0.35 0.2 1</ambient>
+                        <diffuse>0.55 0.35 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Tall plant in a pot in the south-west corner: a round shape for the lidar. -->
+        <model name='plant'>
+            <static>true</static>
+            <pose>-3.9 -3.9 0 0 0 0</pose>
+            <link name='link'>
+                <collision name='pot_collision'>
+                    <pose>0 0 0.25 0 0 0</pose>
+                    <geometry><cylinder><radius>0.25</radius><length>0.5</length></cylinder></geometry>
+                </collision>
+                <visual name='pot_visual'>
+                    <pose>0 0 0.25 0 0 0</pose>
+                    <geometry><cylinder><radius>0.25</radius><length>0.5</length></cylinder></geometry>
+                    <material>
+                        <ambient>0.7 0.35 0.25 1</ambient>
+                        <diffuse>0.7 0.35 0.25 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='leaves_collision'>
+                    <pose>0 0 1.0 0 0 0</pose>
+                    <geometry><cylinder><radius>0.35</radius><length>1.0</length></cylinder></geometry>
+                </collision>
+                <visual name='leaves_visual'>
+                    <pose>0 0 1.0 0 0 0</pose>
+                    <geometry><cylinder><radius>0.35</radius><length>1.0</length></cylinder></geometry>
+                    <material>
+                        <ambient>0.2 0.5 0.25 1</ambient>
+                        <diffuse>0.2 0.5 0.25 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- The robot lives in its own file. -->
+        <include>
+            <uri>robot.sdf</uri>
+            <pose>0 0 0 0 0 0</pose>
+        </include>
+    </world>
+</sdf>

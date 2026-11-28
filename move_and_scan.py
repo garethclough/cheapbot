@@ -45,12 +45,12 @@ ODOM_TOPIC = "/odom"
 LIDAR_TOPIC = "/lidar"
 WORLD_POSE_TOPIC = "/world/car_world/pose/info"
 
-# Lidar position relative to the point odometry tracks (building_robot.sdf:
+# Lidar position relative to the point odometry tracks (robot.sdf:
 # chassis at x=0.5 in the model, lidar_frame at x=0.8 on the chassis).
 LIDAR_OFFSET_X = 1.3
 
 # Bitmap: a fixed square of the world centred on (0, 0), so every run is
-# drawn at the same scale and position. building_robot.sdf's walls are at
+# drawn at the same scale and position. world1.sdf's walls are at
 # +/-5 m, so +/-6 m shows the whole room with a margin.
 BITMAP_EXTENT = 6.0     # metres from the centre to each edge
 PIXELS_PER_METRE = 50   # 12 m * 50 = 600 x 600 pixels
@@ -105,7 +105,7 @@ class Robot:
     def on_world_pose(self, msg):
         with self.lock:
             for pose in msg.pose:
-                if pose.name == "vehicle_blue":
+                if pose.name == "robot":   # model name in robot.sdf
                     self.worldPoseX = pose.position.x
                     self.worldPoseY = pose.position.y
                     self.worldPoseYaw = quat_to_yaw(pose.orientation)

@@ -87,7 +87,7 @@ struct Topics
   std::string imu = "/imu";
   std::string odom = "/odom";
   // True poses of everything that moves, published by Gazebo (~60 Hz).
-  // "car_world" is the world name in building_robot.sdf.
+  // "car_world" is the world name in world1.sdf.
   std::string world_pose = "/world/car_world/dynamic_pose/info";
 };
 
@@ -263,7 +263,7 @@ void worldPoseCb(const gz::msgs::Pose_V &msg)
   std::lock_guard<std::mutex> lock(dataMutex);
   for (const gz::msgs::Pose &pose : msg.pose())
   {
-    if (pose.name() == "vehicle_blue")
+    if (pose.name() == "robot")   // model name in robot.sdf
     {
       worldPose.position.x = pose.position().x();
       worldPose.position.y = pose.position().y();
