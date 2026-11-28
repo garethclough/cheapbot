@@ -1,0 +1,592 @@
+<?xml version="1.0" ?>
+<sdf version="1.10">
+    <world name="car_world">
+        <physics name="1ms" type="ignored">
+            <max_step_size>0.001</max_step_size>
+            <real_time_factor>1.0</real_time_factor>
+        </physics>
+        <plugin
+            filename="gz-sim-physics-system"
+            name="gz::sim::systems::Physics">
+        </plugin>
+        <plugin
+            filename="gz-sim-user-commands-system"
+            name="gz::sim::systems::UserCommands">
+        </plugin>
+        <plugin
+            filename="gz-sim-scene-broadcaster-system"
+            name="gz::sim::systems::SceneBroadcaster">
+        </plugin>
+        <plugin filename="gz-sim-imu-system"
+                name="gz::sim::systems::Imu">
+        </plugin>
+        <plugin
+            filename="gz-sim-sensors-system"
+            name="gz::sim::systems::Sensors">
+            <render_engine>ogre2</render_engine>
+        </plugin>
+        <light type="directional" name="sun">
+            <cast_shadows>true</cast_shadows>
+            <pose>0 0 10 0 0 0</pose>
+            <diffuse>0.8 0.8 0.8 1</diffuse>
+            <specular>0.2 0.2 0.2 1</specular>
+            <attenuation>
+                <range>1000</range>
+                <constant>0.9</constant>
+                <linear>0.01</linear>
+                <quadratic>0.001</quadratic>
+            </attenuation>
+            <direction>-0.5 0.1 -0.9</direction>
+        </light>
+        <!-- Right wall -->
+        <!-- ================= The house =================
+             Four rooms on a grid, joined in a ring by 1.4 m doorways:
+               lounge <-> kitchen <-> bathroom <-> bedroom <-> lounge
+             Walls are 2 m tall; outer walls 0.3 m thick, inner 0.2 m.
+             Lounge   x -3..3, y -2.5..2.5 (robot starts in the middle, 0,0)
+             Kitchen  x  3..7, y -2.5..2.5
+             Bedroom  x -3..3, y  2.5..6.5
+             Bathroom x  3..7, y  2.5..6.5
+             (Coordinates are wall centre lines.) -->
+        <!-- Outside wall, south. -->
+        <model name='outer_south'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='piece0_collision'>
+                    <pose>2 -2.5 1 0 0 0</pose>
+                    <geometry><box><size>10.3 0.3 2</size></box></geometry>
+                </collision>
+                <visual name='piece0_visual'>
+                    <pose>2 -2.5 1 0 0 0</pose>
+                    <geometry><box><size>10.3 0.3 2</size></box></geometry>
+                    <material>
+                        <ambient>0.85 0.85 0.82 1</ambient>
+                        <diffuse>0.85 0.85 0.82 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Outside wall, north. -->
+        <model name='outer_north'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='piece0_collision'>
+                    <pose>2 6.5 1 0 0 0</pose>
+                    <geometry><box><size>10.3 0.3 2</size></box></geometry>
+                </collision>
+                <visual name='piece0_visual'>
+                    <pose>2 6.5 1 0 0 0</pose>
+                    <geometry><box><size>10.3 0.3 2</size></box></geometry>
+                    <material>
+                        <ambient>0.85 0.85 0.82 1</ambient>
+                        <diffuse>0.85 0.85 0.82 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Outside wall, west. -->
+        <model name='outer_west'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='piece0_collision'>
+                    <pose>-3 2 1 0 0 0</pose>
+                    <geometry><box><size>0.3 8.7 2</size></box></geometry>
+                </collision>
+                <visual name='piece0_visual'>
+                    <pose>-3 2 1 0 0 0</pose>
+                    <geometry><box><size>0.3 8.7 2</size></box></geometry>
+                    <material>
+                        <ambient>0.85 0.85 0.82 1</ambient>
+                        <diffuse>0.85 0.85 0.82 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Outside wall, east. -->
+        <model name='outer_east'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='piece0_collision'>
+                    <pose>7 2 1 0 0 0</pose>
+                    <geometry><box><size>0.3 8.7 2</size></box></geometry>
+                </collision>
+                <visual name='piece0_visual'>
+                    <pose>7 2 1 0 0 0</pose>
+                    <geometry><box><size>0.3 8.7 2</size></box></geometry>
+                    <material>
+                        <ambient>0.85 0.85 0.82 1</ambient>
+                        <diffuse>0.85 0.85 0.82 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Inner wall x = 3: lounge|kitchen (door at y 0), bedroom|bathroom (door at y 4.6). -->
+        <model name='inner_middle_ns'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='piece0_collision'>
+                    <pose>3 -1.525 1 0 0 0</pose>
+                    <geometry><box><size>0.2 1.65 2</size></box></geometry>
+                </collision>
+                <visual name='piece0_visual'>
+                    <pose>3 -1.525 1 0 0 0</pose>
+                    <geometry><box><size>0.2 1.65 2</size></box></geometry>
+                    <material>
+                        <ambient>0.75 0.75 0.72 1</ambient>
+                        <diffuse>0.75 0.75 0.72 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='piece1_collision'>
+                    <pose>3 2.3 1 0 0 0</pose>
+                    <geometry><box><size>0.2 3.2 2</size></box></geometry>
+                </collision>
+                <visual name='piece1_visual'>
+                    <pose>3 2.3 1 0 0 0</pose>
+                    <geometry><box><size>0.2 3.2 2</size></box></geometry>
+                    <material>
+                        <ambient>0.75 0.75 0.72 1</ambient>
+                        <diffuse>0.75 0.75 0.72 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='piece2_collision'>
+                    <pose>3 5.825 1 0 0 0</pose>
+                    <geometry><box><size>0.2 1.05 2</size></box></geometry>
+                </collision>
+                <visual name='piece2_visual'>
+                    <pose>3 5.825 1 0 0 0</pose>
+                    <geometry><box><size>0.2 1.05 2</size></box></geometry>
+                    <material>
+                        <ambient>0.75 0.75 0.72 1</ambient>
+                        <diffuse>0.75 0.75 0.72 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Inner wall y = 2.5: lounge|bedroom (door at x 0), kitchen|bathroom (door at x 5). -->
+        <model name='inner_middle_ew'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='piece0_collision'>
+                    <pose>-1.775 2.5 1 0 0 0</pose>
+                    <geometry><box><size>2.15 0.2 2</size></box></geometry>
+                </collision>
+                <visual name='piece0_visual'>
+                    <pose>-1.775 2.5 1 0 0 0</pose>
+                    <geometry><box><size>2.15 0.2 2</size></box></geometry>
+                    <material>
+                        <ambient>0.75 0.75 0.72 1</ambient>
+                        <diffuse>0.75 0.75 0.72 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='piece1_collision'>
+                    <pose>2.5 2.5 1 0 0 0</pose>
+                    <geometry><box><size>3.6 0.2 2</size></box></geometry>
+                </collision>
+                <visual name='piece1_visual'>
+                    <pose>2.5 2.5 1 0 0 0</pose>
+                    <geometry><box><size>3.6 0.2 2</size></box></geometry>
+                    <material>
+                        <ambient>0.75 0.75 0.72 1</ambient>
+                        <diffuse>0.75 0.75 0.72 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='piece2_collision'>
+                    <pose>6.275 2.5 1 0 0 0</pose>
+                    <geometry><box><size>1.15 0.2 2</size></box></geometry>
+                </collision>
+                <visual name='piece2_visual'>
+                    <pose>6.275 2.5 1 0 0 0</pose>
+                    <geometry><box><size>1.15 0.2 2</size></box></geometry>
+                    <material>
+                        <ambient>0.75 0.75 0.72 1</ambient>
+                        <diffuse>0.75 0.75 0.72 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- ================= Lounge ================= -->
+        <!-- Lounge: sofa against the south wall (seat 0.45 m, back 0.9 m). -->
+        <model name='sofa'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='body_collision'>
+                    <pose>0 -1.95 0.225 0 0 0</pose>
+                    <geometry><box><size>3 0.8 0.45</size></box></geometry>
+                </collision>
+                <visual name='body_visual'>
+                    <pose>0 -1.95 0.225 0 0 0</pose>
+                    <geometry><box><size>3 0.8 0.45</size></box></geometry>
+                    <material>
+                        <ambient>0.25 0.35 0.55 1</ambient>
+                        <diffuse>0.25 0.35 0.55 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='back_collision'>
+                    <pose>0 -2.2 0.675 0 0 0</pose>
+                    <geometry><box><size>3 0.3 0.45</size></box></geometry>
+                </collision>
+                <visual name='back_visual'>
+                    <pose>0 -2.2 0.675 0 0 0</pose>
+                    <geometry><box><size>3 0.3 0.45</size></box></geometry>
+                    <material>
+                        <ambient>0.25 0.35 0.55 1</ambient>
+                        <diffuse>0.25 0.35 0.55 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Lounge: coffee table, 0.4 m: below the lidar. -->
+        <model name='coffee_table'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='body_collision'>
+                    <pose>0 -1.25 0.2 0 0 0</pose>
+                    <geometry><box><size>1.2 0.4 0.4</size></box></geometry>
+                </collision>
+                <visual name='body_visual'>
+                    <pose>0 -1.25 0.2 0 0 0</pose>
+                    <geometry><box><size>1.2 0.4 0.4</size></box></geometry>
+                    <material>
+                        <ambient>0.55 0.35 0.2 1</ambient>
+                        <diffuse>0.55 0.35 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Lounge: TV unit on the west wall, 0.6 m tall. -->
+        <model name='tv_unit'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='body_collision'>
+                    <pose>-2.65 0 0.3 0 0 0</pose>
+                    <geometry><box><size>0.4 2 0.6</size></box></geometry>
+                </collision>
+                <visual name='body_visual'>
+                    <pose>-2.65 0 0.3 0 0 0</pose>
+                    <geometry><box><size>0.4 2 0.6</size></box></geometry>
+                    <material>
+                        <ambient>0.35 0.22 0.12 1</ambient>
+                        <diffuse>0.35 0.22 0.12 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='tv_collision'>
+                    <pose>-2.75 0 0.9 0 0 0</pose>
+                    <geometry><box><size>0.08 1.2 0.6</size></box></geometry>
+                </collision>
+                <visual name='tv_visual'>
+                    <pose>-2.75 0 0.9 0 0 0</pose>
+                    <geometry><box><size>0.08 1.2 0.6</size></box></geometry>
+                    <material>
+                        <ambient>0.1 0.1 0.1 1</ambient>
+                        <diffuse>0.1 0.1 0.1 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Lounge: bookcase in the north-east corner, 1.8 m. -->
+        <model name='bookcase'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='body_collision'>
+                    <pose>2.575 1.975 0.9 0 0 0</pose>
+                    <geometry><box><size>0.65 0.85 1.8</size></box></geometry>
+                </collision>
+                <visual name='body_visual'>
+                    <pose>2.575 1.975 0.9 0 0 0</pose>
+                    <geometry><box><size>0.65 0.85 1.8</size></box></geometry>
+                    <material>
+                        <ambient>0.35 0.22 0.12 1</ambient>
+                        <diffuse>0.35 0.22 0.12 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- ================= Kitchen ================= -->
+        <!-- Kitchen: worktop along the east wall, 0.9 m. -->
+        <model name='kitchen_counter'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='body_collision'>
+                    <pose>6.55 -0.475 0.45 0 0 0</pose>
+                    <geometry><box><size>0.6 3.75 0.9</size></box></geometry>
+                </collision>
+                <visual name='body_visual'>
+                    <pose>6.55 -0.475 0.45 0 0 0</pose>
+                    <geometry><box><size>0.6 3.75 0.9</size></box></geometry>
+                    <material>
+                        <ambient>0.92 0.92 0.9 1</ambient>
+                        <diffuse>0.92 0.92 0.9 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Kitchen: fridge in the south-west corner, 1.8 m. -->
+        <model name='fridge'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='body_collision'>
+                    <pose>3.5 -2 0.9 0 0 0</pose>
+                    <geometry><box><size>0.7 0.7 1.8</size></box></geometry>
+                </collision>
+                <visual name='body_visual'>
+                    <pose>3.5 -2 0.9 0 0 0</pose>
+                    <geometry><box><size>0.7 0.7 1.8</size></box></geometry>
+                    <material>
+                        <ambient>0.7 0.72 0.75 1</ambient>
+                        <diffuse>0.7 0.72 0.75 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Kitchen: small table, top 0.75 m: the lidar only sees its legs. -->
+        <model name='kitchen_table'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='top_collision'>
+                    <pose>3.75 1.55 0.735 0 0 0</pose>
+                    <geometry><box><size>0.8 0.8 0.03</size></box></geometry>
+                </collision>
+                <visual name='top_visual'>
+                    <pose>3.75 1.55 0.735 0 0 0</pose>
+                    <geometry><box><size>0.8 0.8 0.03</size></box></geometry>
+                    <material>
+                        <ambient>0.55 0.35 0.2 1</ambient>
+                        <diffuse>0.55 0.35 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='leg0_collision'>
+                    <pose>3.4 1.2 0.36 0 0 0</pose>
+                    <geometry><box><size>0.05 0.05 0.72</size></box></geometry>
+                </collision>
+                <visual name='leg0_visual'>
+                    <pose>3.4 1.2 0.36 0 0 0</pose>
+                    <geometry><box><size>0.05 0.05 0.72</size></box></geometry>
+                    <material>
+                        <ambient>0.55 0.35 0.2 1</ambient>
+                        <diffuse>0.55 0.35 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='leg1_collision'>
+                    <pose>4.1 1.2 0.36 0 0 0</pose>
+                    <geometry><box><size>0.05 0.05 0.72</size></box></geometry>
+                </collision>
+                <visual name='leg1_visual'>
+                    <pose>4.1 1.2 0.36 0 0 0</pose>
+                    <geometry><box><size>0.05 0.05 0.72</size></box></geometry>
+                    <material>
+                        <ambient>0.55 0.35 0.2 1</ambient>
+                        <diffuse>0.55 0.35 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='leg2_collision'>
+                    <pose>3.4 1.9 0.36 0 0 0</pose>
+                    <geometry><box><size>0.05 0.05 0.72</size></box></geometry>
+                </collision>
+                <visual name='leg2_visual'>
+                    <pose>3.4 1.9 0.36 0 0 0</pose>
+                    <geometry><box><size>0.05 0.05 0.72</size></box></geometry>
+                    <material>
+                        <ambient>0.55 0.35 0.2 1</ambient>
+                        <diffuse>0.55 0.35 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='leg3_collision'>
+                    <pose>4.1 1.9 0.36 0 0 0</pose>
+                    <geometry><box><size>0.05 0.05 0.72</size></box></geometry>
+                </collision>
+                <visual name='leg3_visual'>
+                    <pose>4.1 1.9 0.36 0 0 0</pose>
+                    <geometry><box><size>0.05 0.05 0.72</size></box></geometry>
+                    <material>
+                        <ambient>0.55 0.35 0.2 1</ambient>
+                        <diffuse>0.55 0.35 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- ================= Bathroom ================= -->
+        <!-- Bathroom: bath along the north wall, 0.55 m. -->
+        <model name='bath'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='body_collision'>
+                    <pose>5.675 6 0.275 0 0 0</pose>
+                    <geometry><box><size>2.35 0.7 0.55</size></box></geometry>
+                </collision>
+                <visual name='body_visual'>
+                    <pose>5.675 6 0.275 0 0 0</pose>
+                    <geometry><box><size>2.35 0.7 0.55</size></box></geometry>
+                    <material>
+                        <ambient>0.92 0.92 0.9 1</ambient>
+                        <diffuse>0.92 0.92 0.9 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Bathroom: toilet, cistern 0.8 m. -->
+        <model name='toilet'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='body_collision'>
+                    <pose>6.575 3.25 0.4 0 0 0</pose>
+                    <geometry><box><size>0.55 0.6 0.8</size></box></geometry>
+                </collision>
+                <visual name='body_visual'>
+                    <pose>6.575 3.25 0.4 0 0 0</pose>
+                    <geometry><box><size>0.55 0.6 0.8</size></box></geometry>
+                    <material>
+                        <ambient>0.92 0.92 0.9 1</ambient>
+                        <diffuse>0.92 0.92 0.9 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Bathroom: sink unit, 0.85 m. -->
+        <model name='sink'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='body_collision'>
+                    <pose>3.425 2.925 0.425 0 0 0</pose>
+                    <geometry><box><size>0.55 0.55 0.85</size></box></geometry>
+                </collision>
+                <visual name='body_visual'>
+                    <pose>3.425 2.925 0.425 0 0 0</pose>
+                    <geometry><box><size>0.55 0.55 0.85</size></box></geometry>
+                    <material>
+                        <ambient>0.92 0.92 0.9 1</ambient>
+                        <diffuse>0.92 0.92 0.9 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- ================= Bedroom ================= -->
+        <!-- Bedroom: double bed against the north wall, mattress 0.55 m. -->
+        <model name='bed'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='body_collision'>
+                    <pose>-2.05 5.375 0.275 0 0 0</pose>
+                    <geometry><box><size>1.6 1.95 0.55</size></box></geometry>
+                </collision>
+                <visual name='body_visual'>
+                    <pose>-2.05 5.375 0.275 0 0 0</pose>
+                    <geometry><box><size>1.6 1.95 0.55</size></box></geometry>
+                    <material>
+                        <ambient>0.8 0.75 0.6 1</ambient>
+                        <diffuse>0.8 0.75 0.6 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='headboard_collision'>
+                    <pose>-2.05 6.3 0.5 0 0 0</pose>
+                    <geometry><box><size>1.6 0.08 1</size></box></geometry>
+                </collision>
+                <visual name='headboard_visual'>
+                    <pose>-2.05 6.3 0.5 0 0 0</pose>
+                    <geometry><box><size>1.6 0.08 1</size></box></geometry>
+                    <material>
+                        <ambient>0.35 0.22 0.12 1</ambient>
+                        <diffuse>0.35 0.22 0.12 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Bedroom: wardrobe on the north wall, 2.0 m, clear of the bathroom doorway
+             (beside the doorway it hid too much of the wall for the doorway
+             to be recognised). -->
+        <model name='wardrobe'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='body_collision'>
+                    <pose>0.9 6.05 1 0 0 0</pose>
+                    <geometry><box><size>1 0.6 2</size></box></geometry>
+                </collision>
+                <visual name='body_visual'>
+                    <pose>0.9 6.05 1 0 0 0</pose>
+                    <geometry><box><size>1 0.6 2</size></box></geometry>
+                    <material>
+                        <ambient>0.92 0.92 0.9 1</ambient>
+                        <diffuse>0.92 0.92 0.9 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <!-- Bedroom: chest of drawers on the south wall, 0.9 m. -->
+        <model name='dresser'>
+            <static>true</static>
+            <link name='link'>
+                <collision name='body_collision'>
+                    <pose>1.8 2.875 0.45 0 0 0</pose>
+                    <geometry><box><size>1.2 0.45 0.9</size></box></geometry>
+                </collision>
+                <visual name='body_visual'>
+                    <pose>1.8 2.875 0.45 0 0 0</pose>
+                    <geometry><box><size>1.2 0.45 0.9</size></box></geometry>
+                    <material>
+                        <ambient>0.55 0.35 0.2 1</ambient>
+                        <diffuse>0.55 0.35 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+        <model name="ground_plane">
+            <static>true</static>
+            <link name="link">
+                <collision name="collision">
+                <geometry>
+                    <plane>
+                    <normal>0 0 1</normal>
+                    </plane>
+                </geometry>
+                </collision>
+                <visual name="visual">
+                <geometry>
+                    <plane>
+                    <normal>0 0 1</normal>
+                    <size>100 100</size>
+                    </plane>
+                </geometry>
+                <material>
+                    <ambient>0.8 0.8 0.8 1</ambient>
+                    <diffuse>0.8 0.8 0.8 1</diffuse>
+                    <specular>0.8 0.8 0.8 1</specular>
+                </material>
+                </visual>
+            </link>
+        </model>
+        <!-- The robot lives in its own file. -->
+        <include>
+            <uri>robot.sdf</uri>
+            <pose>0 0 0 0 0 0</pose>
+        </include>
+    </world>
+</sdf>

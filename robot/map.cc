@@ -26,7 +26,7 @@ struct Config {
     double distanceThreshold = 0.05; // metres
     int minInliers = 8;
     double minWallLength = 0.30;     // metres
-    int maxWalls = 20;
+    int maxWalls = 40;   // a house has many more lines than one room
     double maxGapBetweenWallPoints = 0.30; // metres
 };
 
@@ -39,6 +39,8 @@ void Map::clear() {
     rooms.clear();
     doorways.clear();
     scanOrigins.clear();
+    frozenRooms.clear();
+    frozenWalls.clear();
     referencePoints.clear();
     referenceWalls.clear();
     room = RoomMetrics{};
@@ -648,7 +650,8 @@ std::vector<WallGroup> groupWallSegments(
 
     // Maximum gap along a wall for two segments
     // to be considered part of the same alignment.
-    constexpr double MAX_GAP = 3.0;
+    // 5 m, so a wall's pieces either side of a long sofa still join up.
+    constexpr double MAX_GAP = 5.0;
 
     std::vector<WallGroup> groups;
 
@@ -884,9 +887,75 @@ std::vector<WallGroup> findStructuralWallCandidates(
 }
 
 
-std::vector<Doorway> Map::detectDoorways(const std::vector<WallGroup>& structuralCandidates)
+namespace {
+
+// True if p is strictly inside triangle a-b-c.
+bool insideTriangle(const Coordinate& p, const Coordinate& a,
+                    const Coordinate& b, const Coordinate& c)
 {
-    constexpr double MIN_DOORWAY_WIDTH = 2.2;
+    auto side = [](const Coordinate& o, const Coordinate& e, const Coordinate& q) {
+        return (e.x - o.x) * (q.y - o.y) - (e.y - o.y) * (q.x - o.x);
+    };
+    const double d1 = side(a, b, p);
+    const double d2 = side(b, c, p);
+    const double d3 = side(c, a, p);
+    return (d1 > 0 && d2 > 0 && d3 > 0) || (d1 < 0 && d2 < 0 && d3 < 0);
+}
+
+// A gap in a wall is a doorway if the robot had a clear view of it from
+// somewhere it scanned: nothing in the triangle between that spot and the
+// gap's two edges. Furniture standing in front of a wall blocks the view
+// of the wall's "gap" behind it; a real doorway doesn't, whether or not
+// anything is seen beyond it (rays may go out of range).
+bool gapInClearView(const Coordinate& gapStart, const Coordinate& gapEnd,
+                    double nx, double ny, double wallOffset,
+                    const std::vector<Coordinate>& observers,
+                    const std::vector<Coordinate>& points)
+{
+    constexpr double MIN_OBSERVER_DISTANCE = 0.5;  // metres from the wall
+    constexpr double WALL_MARGIN = 0.25;           // ignore the wall's own points
+    constexpr double EDGE_MARGIN = 0.1;            // and the gap's edges
+    constexpr int MAX_BLOCKING_POINTS = 3;
+
+    const double gx = gapEnd.x - gapStart.x;
+    const double gy = gapEnd.y - gapStart.y;
+    const double gapLength = std::hypot(gx, gy);
+    if (gapLength < 2 * EDGE_MARGIN)
+        return false;
+    const double ux = gx / gapLength, uy = gy / gapLength;
+
+    for (const Coordinate& observer : observers)
+    {
+        const double observerDistance = nx * observer.x + ny * observer.y - wallOffset;
+        if (std::fabs(observerDistance) < MIN_OBSERVER_DISTANCE)
+            continue;
+        // Pull the triangle's base off the wall towards the observer, and in
+        // from the gap's edges, so the wall's own points don't count.
+        const double towards = observerDistance > 0 ? 1.0 : -1.0;
+        const Coordinate a{gapStart.x + ux * EDGE_MARGIN + nx * towards * WALL_MARGIN,
+                           gapStart.y + uy * EDGE_MARGIN + ny * towards * WALL_MARGIN};
+        const Coordinate b{gapEnd.x - ux * EDGE_MARGIN + nx * towards * WALL_MARGIN,
+                           gapEnd.y - uy * EDGE_MARGIN + ny * towards * WALL_MARGIN};
+        int blocking = 0;
+        for (const Coordinate& p : points)
+        {
+            if (insideTriangle(p, observer, a, b) && ++blocking >= MAX_BLOCKING_POINTS)
+                break;
+        }
+        if (blocking < MAX_BLOCKING_POINTS)
+            return true;   // clear view from here
+    }
+    return false;
+}
+
+}  // namespace
+
+std::vector<Doorway> Map::detectDoorways(const std::vector<WallGroup>& structuralCandidates,
+                                        const std::vector<WallGroup>& allGroups)
+{
+    // 0.9 m: the robot needs ~0.7 m. Gaps behind furniture are still
+    // rejected, because no wall can be seen through them.
+    constexpr double MIN_DOORWAY_WIDTH = 0.9;
     constexpr double MAX_DOORWAY_WIDTH = 2.6;
     constexpr double MAX_VERTICAL_ANGLE = 10.0 * M_PI / 180.0;
     constexpr double MAX_PARALLEL_ANGLE = 10.0 * M_PI / 180.0;
@@ -902,9 +971,13 @@ std::vector<Doorway> Map::detectDoorways(const std::vector<WallGroup>& structura
     {
         const WallGroup& candidateGroup = groups[groupIndex];
 
-        // Only consider approximately vertical walls.
-        if (std::fabs(candidateGroup.angle - M_PI / 2.0) >
-            MAX_VERTICAL_ANGLE)
+        // Only consider walls running north-south or east-west.
+        const double fromVertical =
+            std::fabs(candidateGroup.angle - M_PI / 2.0);
+        const double fromHorizontal =
+            std::min(candidateGroup.angle, M_PI - candidateGroup.angle);
+        if (fromVertical > MAX_VERTICAL_ANGLE &&
+            fromHorizontal > MAX_VERTICAL_ANGLE)
         {
             continue;
         }
@@ -992,14 +1065,12 @@ std::vector<Doorway> Map::detectDoorways(const std::vector<WallGroup>& structura
             // beyond the candidate doorway.
             bool supportedByFarWall = false;
 
-            for (size_t otherIndex = 0;
-                 otherIndex < groups.size();
-                 ++otherIndex)
+            // Search every wall line seen, not just structural ones: a
+            // wall seen only through the gap comes from a single scan and
+            // is often too short to count as structural. (The candidate's
+            // own line can't pass the 'beyond' test below.)
+            for (const WallGroup& otherGroup : allGroups)
             {
-                if (otherIndex == groupIndex)
-                    continue;
-
-                const WallGroup& otherGroup = groups[otherIndex];
 
                 // Check that the other wall is approximately parallel.
                 double angleDifference =
@@ -1031,10 +1102,15 @@ std::vector<Doorway> Map::detectDoorways(const std::vector<WallGroup>& structura
                     static_cast<double>(otherGroup.segments.size());
 
                 // The supporting wall must be at least 1m beyond
-                // the candidate wall, on its outward side.
+                // the candidate wall, on the far side from where the
+                // robot is scanning (its latest scan position).
+                const Coordinate observer = scanOrigins.empty()
+                    ? Coordinate{0.0, 0.0} : scanOrigins.back();
+                const double observerOffset =
+                    nx * observer.x + ny * observer.y;
                 bool isBeyond = false;
 
-                if (candidateOffset < 0.0)
+                if (observerOffset > candidateOffset)
                 {
                     isBeyond =
                         otherOffset <
@@ -1084,9 +1160,26 @@ std::vector<Doorway> Map::detectDoorways(const std::vector<WallGroup>& structura
                 break;
             }
 
-            // Only accept gaps supported by a wall beyond them.
+            // Accept the gap if a wall was seen beyond it, or if the robot
+            // had a clear view of it from somewhere it scanned (even if
+            // nothing was seen beyond: the rays may have gone out of range).
             if (!supportedByFarWall)
-                continue;
+            {
+                std::vector<Coordinate> allPoints;
+                for (const Scan& scan : scans)
+                    allPoints.insert(allPoints.end(),
+                                     scan.worldPoints.begin(),
+                                     scan.worldPoints.end());
+                const Coordinate gapStart{
+                    ux * previous.maxProjection + nx * candidateOffset,
+                    uy * previous.maxProjection + ny * candidateOffset};
+                const Coordinate gapEnd{
+                    ux * next.minProjection + nx * candidateOffset,
+                    uy * next.minProjection + ny * candidateOffset};
+                if (!gapInClearView(gapStart, gapEnd, nx, ny, candidateOffset,
+                                    scanOrigins, allPoints))
+                    continue;
+            }
 
             // Convert the opening's projected endpoints back
             // into map coordinates.
@@ -1180,6 +1273,10 @@ std::vector<WallLine> removeFurnitureFaces(
     constexpr double PARALLEL_TOLERANCE = 5.0 * M_PI / 180.0;
     constexpr double MAX_FURNITURE_DEPTH = 1.0;   // metres in front of the wall
     constexpr double MIN_OVERLAP = 0.3;           // metres along the wall
+    // Furniture is much shorter than the wall behind it. Both faces of a
+    // thick wall (e.g. one shared by two rooms) are about the same length,
+    // so they're kept.
+    constexpr double MAX_FURNITURE_LENGTH_RATIO = 0.6;
 
     std::vector<WallLine> kept;
 
@@ -1215,6 +1312,11 @@ std::vector<WallLine> removeFurnitureFaces(
                 std::max(line.minProjection, other.minProjection);
             if (overlap < MIN_OVERLAP)
                 continue;
+
+            const double lineLength = line.maxProjection - line.minProjection;
+            const double otherLength = other.maxProjection - other.minProjection;
+            if (lineLength > MAX_FURNITURE_LENGTH_RATIO * otherLength)
+                continue;   // as long as the wall behind: another wall face
 
             isFurniture = true;
             break;
@@ -1455,6 +1557,84 @@ std::vector<Room> Map::detectRooms(const std::vector<WallGroup>& structuralCandi
     return found;
 }
 
+// ------------------------------------------------------------ frozen rooms
+
+namespace {
+
+// How far outside a frozen room a wall piece can be and still belong to it
+// (its own wall faces sit right on the edge). Less than an inner wall's
+// thickness, so the far face of a shared wall belongs to the next room.
+constexpr double FROZEN_MARGIN = 0.15;   // metres
+
+double distanceToSegment(const Coordinate& p, const Corner& a, const Corner& b)
+{
+    const double vx = b.x - a.x, vy = b.y - a.y;
+    const double lengthSquared = vx * vx + vy * vy;
+    double t = 0.0;
+    if (lengthSquared > 1e-12)
+        t = std::clamp(((p.x - a.x) * vx + (p.y - a.y) * vy) / lengthSquared, 0.0, 1.0);
+    return std::hypot(p.x - (a.x + t * vx), p.y - (a.y + t * vy));
+}
+
+// True if p is inside the room or within `margin` of its outline.
+bool insideOrNear(const Room& room, const Coordinate& p, double margin)
+{
+    if (room.contains(p))
+        return true;
+    for (std::size_t i = 0; i < room.corners.size(); ++i)
+    {
+        const Corner& a = room.corners[i];
+        const Corner& b = room.corners[(i + 1) % room.corners.size()];
+        if (distanceToSegment(p, a, b) < margin)
+            return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+// True if the wall piece's middle is in (or on the edge of) a frozen room.
+bool inFrozenRoom(const Wall& wall, const std::vector<Room>& frozenRooms)
+{
+    const Coordinate middle{(wall.start.x + wall.end.x) / 2,
+                            (wall.start.y + wall.end.y) / 2};
+    for (const Room& room : frozenRooms)
+    {
+        if (insideOrNear(room, middle, FROZEN_MARGIN))
+            return true;
+    }
+    return false;
+}
+
+void Map::freezeRoomAt(const Coordinate &p)
+{
+    for (const Room& frozen : frozenRooms)
+    {
+        if (frozen.contains(p))
+            return;   // already frozen
+    }
+    for (const Room& room : rooms)
+    {
+        if (!room.contains(p))
+            continue;
+        frozenRooms.push_back(room);
+        int saved = 0;
+        for (const Wall& wall : walls)
+        {
+            const Coordinate middle{(wall.start.x + wall.end.x) / 2,
+                                    (wall.start.y + wall.end.y) / 2};
+            if (insideOrNear(room, middle, FROZEN_MARGIN))
+            {
+                frozenWalls.push_back(wall);
+                ++saved;
+            }
+        }
+        std::cout << "Froze room " << room.id << " with " << saved
+                  << " wall pieces" << std::endl;
+        return;
+    }
+}
+
 void Map::update()
 {
     std::vector<Coordinate> coordinates;
@@ -1467,8 +1647,47 @@ void Map::update()
         );
     }
 
+    // Points inside rooms the robot has left aren't used to find walls: those
+    // rooms' walls are frozen, and re-finding them would only use up the
+    // wall finder's budget (maxWalls) before it reaches the rooms being
+    // explored. The points are still kept and shown on the map.
+    if (!frozenRooms.empty())
+    {
+        std::vector<Coordinate> outside;
+        for (const Coordinate& p : coordinates)
+        {
+            bool inFrozen = false;
+            for (const Room& room : frozenRooms)
+            {
+                if (insideOrNear(room, p, FROZEN_MARGIN))
+                {
+                    inFrozen = true;
+                    break;
+                }
+            }
+            if (!inFrozen)
+                outside.push_back(p);
+        }
+        coordinates = outside;
+    }
+
     // Detect all linear features in the accumulated map.
     walls = detectWalls(coordinates);
+
+    // Rooms the robot has left keep the walls they had when it left: drop
+    // anything newly detected inside them and use the saved walls instead.
+    // Done before grouping, so rooms next door are built against them too.
+    if (!frozenRooms.empty())
+    {
+        std::vector<Wall> kept;
+        for (const Wall& wall : walls)
+        {
+            if (!inFrozenRoom(wall, frozenRooms))
+                kept.push_back(wall);
+        }
+        kept.insert(kept.end(), frozenWalls.begin(), frozenWalls.end());
+        walls = kept;
+    }
     std::cout << "\nWall segment coordinates:\n";
 
     for (size_t i = 0; i < walls.size(); ++i) {
@@ -1655,7 +1874,7 @@ void Map::update()
         }
     }
 
-    doorways = detectDoorways(structuralCandidates);
+    doorways = detectDoorways(structuralCandidates, wallGroups);
 
     std::cout << "\nDetected doorways:\n";
 
@@ -1673,6 +1892,22 @@ void Map::update()
 
 
     rooms = detectRooms(structuralCandidates);
+
+    // Put frozen rooms back exactly as they were (keeping the new id).
+    for (const Room& frozen : frozenRooms)
+    {
+        const Coordinate centre = frozen.centre();
+        for (Room& room : rooms)
+        {
+            if (room.contains(centre))
+            {
+                const int id = room.id;
+                room = frozen;
+                room.id = id;
+                break;
+            }
+        }
+    }
 
     std::cout << "\nDetected rooms:\n";
 

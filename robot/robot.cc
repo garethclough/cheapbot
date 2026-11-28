@@ -36,9 +36,12 @@ void loop();
 void handleInterrupt(int signal);
 void setUpGuiCommunication();
 void resetMode();
+bool planNextRoom(std::string &message);
 std::string radiansToDegreesString(double radians);
 
-const double LIDAR_OFFSET_X = 1.3;
+// Lidar position ahead of the robot's centre (robot.sdf: chassis at x=0.25
+// in the model, lidar_frame at x=0.4 on the chassis).
+const double LIDAR_OFFSET_X = 0.65;
 Ros2Comms ros2Comms;
 GazeboComms gazeboComms;
 Map map;
@@ -55,7 +58,8 @@ enum class Mode
     STOP = 0,
     SCAN_ROOM = 1,
     MOVE_AND_SCAN = 2,
-    MOVE_FORWARD = 3
+    MOVE_FORWARD = 3,
+    NEXT_ROOM = 4     // driving through a doorway into an unvisited room
 };
 
 // Steps of a move-and-scan request from the GUI.
@@ -98,10 +102,14 @@ struct RoomScan {
   // this must be at least 4 otherwise the ScanMap.match function doesnt find the walls from the previous scan
   const int numScans = 4;
   int currentScan = 0;
+  // The first scan normally clears the map. A scan of a newly entered room
+  // turns this off, so the rooms already mapped are kept.
+  bool clearMapFirst = true;
 
   void reset() {
     mode = RoomScanMode::INIT;
     currentScan = 0;
+    clearMapFirst = true;
   }
 
   float getTurnAngle() const {
@@ -122,6 +130,14 @@ LidarMessage latestLidarData;
 std::atomic<bool> running{true};
 
 RoomScan roomScan;
+
+// The route for NEXT_ROOM mode: drive to each waypoint in turn, then scan.
+struct NextRoomTrip {
+  std::vector<Coordinate> waypoints;
+  std::size_t current = 0;
+  int targetRoom = -1;
+};
+NextRoomTrip nextRoomTrip;
 // Corrected pose last sent on /robot/pose (odomCb checks for changes against it).
 std::optional<Pose> lastPublishedPose;
 
@@ -440,6 +456,23 @@ bool cmdMoveAndScan(const Json::Value &request, std::string &message)
   return true;
 }
 
+// {"cmd": "next_room"}: drive through a doorway into a room that hasn't
+// been visited yet, then scan it. Refused if there are no rooms left.
+bool cmdNextRoom(const Json::Value &, std::string &message)
+{
+  if (mode == Mode::SCAN_ROOM || mode == Mode::MOVE_AND_SCAN ||
+      mode == Mode::NEXT_ROOM) {
+    message = "Busy: wait for the current scan or move to finish";
+    return false;
+  }
+  if (!planNextRoom(message))
+    return false;
+  // The robot is leaving this room: fix its walls and outline as they are.
+  map.freezeRoomAt(getCurrentPose().position);
+  mode = Mode::NEXT_ROOM;
+  return true;
+}
+
 // {"cmd": "pose_source", "value": "sensors" | "world"}
 bool cmdPoseSource(const Json::Value &request, std::string &message)
 {
@@ -461,6 +494,7 @@ const std::map<std::string, CommandHandler> commandHandlers = {
   {"start_scan",    cmdStartScan},
   {"move_and_scan", cmdMoveAndScan},
   {"pose_source",   cmdPoseSource},
+  {"next_room",     cmdNextRoom},
 };
 
 // Parse the JSON, find the handler for "cmd", run it.
@@ -618,7 +652,7 @@ void scanRoomLoop() {
       break;
     case RoomScanMode::WAIT_FOR_ROOM_SCAN:
         if (!waitingForLidarData) {
-          processLidarData(roomScan.currentScan == 0);
+          processLidarData(roomScan.currentScan == 0 && roomScan.clearMapFirst);
           publishCoordinates();
 
           roomScan.currentScan++;
@@ -669,6 +703,185 @@ void scanRoomLoop() {
 
 // Turn to turnTargetYaw (set by the /robot/move_and_scan service), take one
 // scan, add it to the map, then go back to MOVE_FORWARD.
+// ------------------------------------------------------------------ next room
+//
+// Pick a doorway out of the room the robot is in that leads somewhere not
+// visited yet, and plan a straight route through the middle of it:
+//   1. a point in front of the doorway (so the robot lines up with it),
+//   2. a point past it (so the whole robot body is through),
+//   3. the middle of the room beyond, or, if that room hasn't been measured
+//      yet (only seen through the doorway), a point a little further in.
+// A measured room counts as visited if a scan was taken from inside it; an
+// unmeasured one if a scan was taken near that point.
+// Call with dataMutex held.
+bool planNextRoom(std::string &message)
+{
+  // The robot's centre is 0.75 m behind its front and 0.25 m in front of
+  // its back, so 1.2 m either side of the doorway keeps the whole body clear.
+  constexpr double DOORWAY_CLEARANCE = 1.2;
+
+  MapMessage mapMessage = map.getMessage();
+  const std::vector<Room> &rooms = mapMessage.rooms;
+  if (rooms.empty()) {
+    message = "No rooms mapped yet: run a room scan first";
+    return false;
+  }
+
+  const Pose &pose = getCurrentPose();
+  int currentRoom = -1;
+  for (const Room &room : rooms) {
+    if (room.contains(pose.position)) {
+      currentRoom = room.id;
+      break;
+    }
+  }
+  if (currentRoom < 0) {
+    message = "The robot isn't inside a mapped room";
+    return false;
+  }
+
+  auto visited = [&](int roomId) {
+    for (const Coordinate &origin : map.getScanOrigins())
+      if (rooms[roomId].contains(origin))
+        return true;
+    return false;
+  };
+
+  // The nearest doorway out of this room that leads somewhere unvisited.
+  constexpr double UNEXPLORED_DEPTH = DOORWAY_CLEARANCE + 1.0;  // metres past the doorway
+  constexpr double EXPLORED_RADIUS = 2.0;   // a scan this close = explored
+  bool found = false;
+  double nearest = std::numeric_limits<double>::max();
+  Coordinate bestMiddle{0.0, 0.0}, bestTarget{0.0, 0.0};
+  double bestNx = 0.0, bestNy = 0.0;
+  int bestRoom = -1;
+
+  for (const Doorway &d : mapMessage.doorways) {
+    int other;
+    if (d.roomA == currentRoom)
+      other = d.roomB;
+    else if (d.roomB == currentRoom)
+      other = d.roomA;
+    else
+      continue;   // not a doorway out of this room
+
+    // Unit vector at right angles to the doorway, pointing out of this room.
+    const double dx = d.end.x - d.start.x;
+    const double dy = d.end.y - d.start.y;
+    const double length = std::hypot(dx, dy);
+    if (length < 1e-9)
+      continue;
+    double nx = -dy / length;
+    double ny = dx / length;
+    const Coordinate middle{(d.start.x + d.end.x) / 2, (d.start.y + d.end.y) / 2};
+    if (rooms[currentRoom].contains({middle.x + nx * 0.6, middle.y + ny * 0.6})) {
+      nx = -nx;
+      ny = -ny;
+    }
+
+    Coordinate target;
+    if (other >= 0 && other < static_cast<int>(rooms.size())) {
+      if (visited(other))
+        continue;
+      target = rooms[other].centre();
+    } else {
+      // The room beyond hasn't been measured yet: head a little way in.
+      target = {middle.x + nx * UNEXPLORED_DEPTH, middle.y + ny * UNEXPLORED_DEPTH};
+      bool explored = false;
+      for (const Coordinate &origin : map.getScanOrigins())
+        if (std::hypot(origin.x - target.x, origin.y - target.y) < EXPLORED_RADIUS)
+          explored = true;
+      if (explored)
+        continue;
+    }
+
+    double distance = std::hypot(middle.x - pose.position.x, middle.y - pose.position.y);
+    if (distance < nearest) {
+      nearest = distance;
+      found = true;
+      bestMiddle = middle;
+      bestTarget = target;
+      bestNx = nx;
+      bestNy = ny;
+      bestRoom = other;
+    }
+  }
+  if (!found) {
+    message = "No rooms left to visit";
+    return false;
+  }
+
+  nextRoomTrip.waypoints = {
+    {bestMiddle.x - bestNx * DOORWAY_CLEARANCE, bestMiddle.y - bestNy * DOORWAY_CLEARANCE},
+    {bestMiddle.x + bestNx * DOORWAY_CLEARANCE, bestMiddle.y + bestNy * DOORWAY_CLEARANCE},
+    bestTarget,
+  };
+  nextRoomTrip.current = 0;
+  nextRoomTrip.targetRoom = bestRoom;
+
+  message = (bestRoom >= 0 ? "Going to room " + std::to_string(bestRoom)
+                           : std::string("Going to an unexplored room")) +
+            " through the doorway at (" + std::to_string(bestMiddle.x) + ", " +
+            std::to_string(bestMiddle.y) + ")";
+  return true;
+}
+
+// Drive to each waypoint in turn: turn on the spot to face it if it's more
+// than 10 degrees off, otherwise drive towards it, steering as we go.
+// At the last one, scan the new room (keeping the rooms already mapped).
+void nextRoomLoop()
+{
+  constexpr double WAYPOINT_TOLERANCE = 0.15;              // metres
+  constexpr double TURN_FIRST_ANGLE = 10.0 * M_PI / 180.0; // radians
+  constexpr double MAX_SPEED = 0.5;                        // m/s
+
+  if (nextRoomTrip.current >= nextRoomTrip.waypoints.size()) {
+    setSpeed(0.0, 0.0);
+    mode = Mode::STOP;
+    return;
+  }
+
+  const Coordinate &target = nextRoomTrip.waypoints[nextRoomTrip.current];
+  const Pose &pose = getCurrentPose();
+  const double dx = target.x - pose.position.x;
+  const double dy = target.y - pose.position.y;
+  const double distance = std::hypot(dx, dy);
+
+  if (distance < WAYPOINT_TOLERANCE) {
+    nextRoomTrip.current++;
+    if (nextRoomTrip.current >= nextRoomTrip.waypoints.size()) {
+      setSpeed(0.0, 0.0);
+      publishLog(nextRoomTrip.targetRoom >= 0
+                     ? "Arrived in room " + std::to_string(nextRoomTrip.targetRoom) + ", scanning it"
+                     : std::string("Arrived in the next room, scanning it"));
+      roomScan.reset();
+      roomScan.clearMapFirst = false;   // keep the rooms already mapped
+      waitingForLidarData = false;
+      mode = Mode::SCAN_ROOM;
+    } else {
+      publishLog("Next room: reached waypoint " +
+                 std::to_string(nextRoomTrip.current) + " of " +
+                 std::to_string(nextRoomTrip.waypoints.size()));
+    }
+    return;
+  }
+
+  const double headingError =
+      Pose::normalizeAngle(std::atan2(dy, dx) - pose.yaw);
+  double turn = std::clamp(1.5 * headingError, -0.5, 0.5);
+
+  if (std::fabs(headingError) > TURN_FIRST_ANGLE) {
+    // Face the waypoint first, turning on the spot.
+    if (std::fabs(turn) < 0.1)
+      turn = std::copysign(0.1, turn);
+    setSpeed(0.0, turn);
+  } else {
+    // Drive towards it, slowing down for the last metre or so.
+    double forward = std::clamp(0.8 * distance, 0.1, MAX_SPEED);
+    setSpeed(forward, turn);
+  }
+}
+
 void moveAndScanLoop() {
   switch (moveAndScanStep)
   {
@@ -722,6 +935,10 @@ void loop() {
 
       case Mode::MOVE_AND_SCAN:
         moveAndScanLoop();
+        break;
+
+      case Mode::NEXT_ROOM:
+        nextRoomLoop();
         break;
 
       case Mode::MOVE_FORWARD:

@@ -186,6 +186,10 @@ class RobotGUI(QWidget):
         QShortcut(QKeySequence("Ctrl+Shift+C"), self, activated=self.copy_all)
         self.start_scan_button.clicked.connect(self.start_scan)
 
+        # Drive through a doorway into a room not visited yet, and scan it.
+        self.next_room_button = QPushButton("Next Room")
+        self.next_room_button.clicked.connect(self.next_room)
+
         # Pose table: one row per source, columns x, y, yaw.
         #            x        y        yaw
         #   Sensors    0.00 m   0.00 m   0.0°
@@ -256,6 +260,7 @@ class RobotGUI(QWidget):
         button_row = QHBoxLayout()
         button_row.addWidget(self.reset_button)
         button_row.addWidget(self.start_scan_button)
+        button_row.addWidget(self.next_room_button)
         button_row.addWidget(self.copy_all_button)
         layout.addLayout(button_row)
 
@@ -592,6 +597,10 @@ class RobotGUI(QWidget):
         degrees = self.angle_input.value()
         self.send_command({"cmd": "move_and_scan", "angle": degrees},
                           f"Move & scan at {degrees:.1f}°")
+
+    def next_room(self):
+        # The robot replies straight away; progress arrives on /robot/log.
+        self.send_command({"cmd": "next_room"}, "Next room")
 
     def start_scan(self):
         self.send_command({"cmd": "start_scan"}, "Start scan")

@@ -46,8 +46,8 @@ LIDAR_TOPIC = "/lidar"
 WORLD_POSE_TOPIC = "/world/car_world/pose/info"
 
 # Lidar position relative to the point odometry tracks (robot.sdf:
-# chassis at x=0.5 in the model, lidar_frame at x=0.8 on the chassis).
-LIDAR_OFFSET_X = 1.3
+# chassis at x=0.25 in the model, lidar_frame at x=0.4 on the chassis).
+LIDAR_OFFSET_X = 0.65
 
 # Bitmap: a fixed square of the world centred on (0, 0), so every run is
 # drawn at the same scale and position. world1.sdf's walls are at
