@@ -6,6 +6,9 @@
 #include "scan.hh"
 #include "pose.hh"
 #include "scan_matcher.hh"
+#include "room.hh"
+#include "doorway.hh"
+#include "wall_group.hh"
 
 
 #include <iostream>
@@ -14,6 +17,7 @@
 #include <random>
 #include <algorithm>
 #include <limits>
+
 
 ScanMatcher scanMatcher;
 
@@ -30,9 +34,10 @@ Config config;
 
 void Map::clear() {
     scans.clear();
-    scans.clear();
     walls.clear();
     corners.clear();
+    rooms.clear();
+    doorways.clear();
     referencePoints.clear();
     referenceWalls.clear();
     room = RoomMetrics{};
@@ -64,11 +69,17 @@ void updateScanCoordinates(
     }
 }
 
-PoseCorrection Map::addScan(Scan scan, const Pose& scanPose) {
+PoseCorrection Map::addScan(Scan scan, const Pose& scanPose, bool skipMatching) {
     ScanMatchResult result;
     PoseCorrection poseCorrection;
 
     poseCorrection.success = false;
+
+    if (skipMatching) {
+        addReferenceScan(scan);
+        scans.push_back(scan);
+        return poseCorrection;
+    }
 
     if (!hasReference) {
         addReferenceScan(scan);
@@ -76,6 +87,9 @@ PoseCorrection Map::addScan(Scan scan, const Pose& scanPose) {
         hasReference = true;
         return poseCorrection;
     }
+
+
+
     result = scanMatcher.match(scan, scanPose, referencePoints, referenceWalls);
     std::cout
         << "Scan match: "
@@ -311,6 +325,51 @@ std::vector<Wall> splitWallIntoSegments(
     finishSegment(projected.size());
 
     return segments;
+}
+
+bool sameWall(
+    const Wall& a,
+    const Wall& b)
+{
+    constexpr double MAX_ANGLE = 5.0 * M_PI / 180.0;
+    constexpr double MAX_OFFSET = 0.10;
+    constexpr double MIN_OVERLAP = 0.15;
+
+    // Compare line orientations.
+    double dot = a.a * b.a + a.b * b.b;
+
+    if (std::abs(dot) < std::cos(MAX_ANGLE))
+        return false;
+
+    // Align the signs of the line equations.
+    double sign = (dot < 0.0) ? -1.0 : 1.0;
+
+    // Compare perpendicular distance between lines.
+    if (std::abs(a.c - sign * b.c) > MAX_OFFSET)
+        return false;
+
+    // Direction along the first wall.
+    double dx = -a.b;
+    double dy = a.a;
+
+    auto project = [&](const Coordinate& p) {
+        return p.x * dx + p.y * dy;
+    };
+
+    double a1 = project(a.start);
+    double a2 = project(a.end);
+    double b1 = project(b.start);
+    double b2 = project(b.end);
+
+    double aMin = std::min(a1, a2);
+    double aMax = std::max(a1, a2);
+    double bMin = std::min(b1, b2);
+    double bMax = std::max(b1, b2);
+
+    double overlap =
+        std::min(aMax, bMax) - std::max(aMin, bMin);
+
+    return overlap >= MIN_OVERLAP;
 }
 
 // Detect multiple walls
@@ -559,8 +618,504 @@ RoomMetrics calculateRoomSize(
 }
 
 
-void Map::update() {
+bool isRoomBoundaryCandidate(const Wall& wall)
+{
+    constexpr double MIN_LENGTH = 0.9;
+    constexpr double MAX_ANGLE = 10.0 * M_PI / 180.0;
+
+    if (wall.length < MIN_LENGTH)
+        return false;
+
+    double dx = wall.end.x - wall.start.x;
+    double dy = wall.end.y - wall.start.y;
+
+    double angle = std::atan2(std::abs(dy), std::abs(dx));
+
+    // Horizontal or vertical, within 10 degrees.
+    return angle < MAX_ANGLE ||
+           std::abs(angle - M_PI / 2.0) < MAX_ANGLE;
+}
+
+std::vector<WallGroup> groupWallSegments(
+    const std::vector<Wall>& walls)
+{
+    constexpr double ANGLE_TOLERANCE =
+        5.0 * M_PI / 180.0;
+
+    constexpr double OFFSET_TOLERANCE = 0.15;
+
+    // Maximum gap along a wall for two segments
+    // to be considered part of the same alignment.
+    constexpr double MAX_GAP = 3.0;
+
+    std::vector<WallGroup> groups;
+
+    for (const Wall& wall : walls)
+    {
+        const double dx = wall.end.x - wall.start.x;
+        const double dy = wall.end.y - wall.start.y;
+
+        const double length = std::hypot(dx, dy);
+
+        if (length < 0.01)
+            continue;
+
+        // Normalise the direction so that opposite
+        // endpoint ordering produces the same angle.
+        double angle = std::atan2(dy, dx);
+
+        if (angle < 0.0)
+            angle += M_PI;
+
+        if (angle >= M_PI)
+            angle -= M_PI;
+
+        // Unit direction along the wall.
+        const double ux = std::cos(angle);
+        const double uy = std::sin(angle);
+
+        // Unit normal perpendicular to the wall.
+        const double nx = -std::sin(angle);
+        const double ny =  std::cos(angle);
+
+        // Offset of this wall from the origin.
+        const double offset =
+            nx * wall.start.x + ny * wall.start.y;
+
+        // Project the segment onto its direction axis.
+        const double p1 =
+            ux * wall.start.x + uy * wall.start.y;
+
+        const double p2 =
+            ux * wall.end.x + uy * wall.end.y;
+
+        const double minProjection = std::min(p1, p2);
+        const double maxProjection = std::max(p1, p2);
+
+        int bestGroup = -1;
+        double bestScore = std::numeric_limits<double>::max();
+
+        for (std::size_t i = 0; i < groups.size(); ++i)
+        {
+            const WallGroup& group = groups[i];
+
+            double angleDifference =
+                std::abs(angle - group.angle);
+
+            // Angles are equivalent modulo 180 degrees.
+            angleDifference =
+                std::min(angleDifference,
+                         M_PI - angleDifference);
+
+            if (angleDifference > ANGLE_TOLERANCE)
+                continue;
+
+            // Use the group's normal to compare offsets.
+            // This avoids incorrectly grouping opposite walls.
+            const double gnx = -std::sin(group.angle);
+            const double gny =  std::cos(group.angle);
+
+            const double candidateOffset =
+                gnx * ((wall.start.x + wall.end.x) * 0.5) +
+                gny * ((wall.start.y + wall.end.y) * 0.5);
+
+            const double groupOffset =
+                gnx * group.segments.front().start.x +
+                gny * group.segments.front().start.y;
+
+            const double offsetDifference =
+                std::abs(candidateOffset - groupOffset);
+
+            if (offsetDifference > OFFSET_TOLERANCE)
+                continue;
+
+            // Project this segment onto the group's axis.
+            const double gux = std::cos(group.angle);
+            const double guy = std::sin(group.angle);
+
+            double groupMin =
+                std::numeric_limits<double>::max();
+
+            double groupMax =
+                -std::numeric_limits<double>::max();
+
+            for (const Wall& existing : group.segments)
+            {
+                const double a =
+                    gux * existing.start.x +
+                    guy * existing.start.y;
+
+                const double b =
+                    gux * existing.end.x +
+                    guy * existing.end.y;
+
+                groupMin = std::min(groupMin, std::min(a, b));
+                groupMax = std::max(groupMax, std::max(a, b));
+            }
+
+            const double newA =
+                gux * wall.start.x + guy * wall.start.y;
+
+            const double newB =
+                gux * wall.end.x + guy * wall.end.y;
+
+            const double newMin = std::min(newA, newB);
+            const double newMax = std::max(newA, newB);
+
+            double gap = 0.0;
+
+            if (newMin > groupMax)
+                gap = newMin - groupMax;
+            else if (groupMin > newMax)
+                gap = groupMin - newMax;
+
+            if (gap > MAX_GAP)
+                continue;
+
+            const double score =
+                angleDifference +
+                offsetDifference +
+                gap * 0.01;
+
+            if (score < bestScore)
+            {
+                bestScore = score;
+                bestGroup = static_cast<int>(i);
+            }
+        }
+
+        if (bestGroup >= 0)
+        {
+            groups[bestGroup].segments.push_back(wall);
+        }
+        else
+        {
+            WallGroup group;
+            group.angle = angle;
+            group.offset = offset;
+            group.segments.push_back(wall);
+
+            groups.push_back(group);
+        }
+    }
+
+    return groups;
+}
+
+
+std::vector<WallGroup> findStructuralWallCandidates(
+    const std::vector<WallGroup>& groups)
+{
+    constexpr double AXIS_TOLERANCE =
+        10.0 * M_PI / 180.0;
+
+    constexpr double MIN_LENGTH = 2.0;
+    constexpr double SINGLE_OBSERVATION_LENGTH = 5.0;
+    constexpr int MIN_OBSERVATIONS = 2;
+
+    std::vector<WallGroup> candidates;
+
+    for (const WallGroup& group : groups)
+    {
+        // Check whether the alignment is approximately
+        // horizontal or vertical.
+        double angle = group.angle;
+
+        while (angle < 0.0)
+            angle += M_PI;
+
+        while (angle >= M_PI)
+            angle -= M_PI;
+
+        const double horizontalDifference =
+            std::min(angle, M_PI - angle);
+
+        const double verticalDifference =
+            std::abs(angle - M_PI / 2.0);
+
+        const bool axisAligned =
+            horizontalDifference <= AXIS_TOLERANCE ||
+            verticalDifference <= AXIS_TOLERANCE;
+
+        if (!axisAligned)
+            continue;
+
+        // Calculate the total observed length and the
+        // strongest observation count in this group.
+        double totalLength = 0.0;
+        int maxObservations = 0;
+
+        for (const Wall& segment : group.segments)
+        {
+            const double dx =
+                segment.end.x - segment.start.x;
+
+            const double dy =
+                segment.end.y - segment.start.y;
+
+            totalLength += std::hypot(dx, dy);
+
+            maxObservations =
+                std::max(maxObservations,
+                         segment.scanObservations);
+        }
+
+        if (totalLength < MIN_LENGTH)
+            continue;
+
+        // Normally require evidence from multiple scans.
+        // Long alignments are allowed with one observation.
+        const bool sufficientlyObserved =
+            maxObservations >= MIN_OBSERVATIONS;
+
+        const bool longSingleObservation =
+            totalLength >= SINGLE_OBSERVATION_LENGTH;
+
+        if (!sufficientlyObserved &&
+            !longSingleObservation)
+            continue;
+
+        candidates.push_back(group);
+    }
+
+    return candidates;
+}
+
+
+std::vector<Doorway> Map::detectDoorways(const std::vector<WallGroup>& structuralCandidates)
+{
+    constexpr double MIN_DOORWAY_WIDTH = 2.2;
+    constexpr double MAX_DOORWAY_WIDTH = 2.6;
+    constexpr double MAX_VERTICAL_ANGLE = 10.0 * M_PI / 180.0;
+    constexpr double MAX_PARALLEL_ANGLE = 10.0 * M_PI / 180.0;
+    constexpr double MIN_BEYOND_DISTANCE = 1.0;
+    constexpr double MIN_OPENING_OVERLAP = 0.5;
+
+    std::vector<Doorway> detectedDoorways;
+
+    const std::vector<WallGroup>& groups = structuralCandidates;
+
+    // Examine each wall group as a possible doorway-bearing wall.
+    for (size_t groupIndex = 0; groupIndex < groups.size(); ++groupIndex)
+    {
+        const WallGroup& candidateGroup = groups[groupIndex];
+
+        // Only consider approximately vertical walls.
+        if (std::fabs(candidateGroup.angle - M_PI / 2.0) >
+            MAX_VERTICAL_ANGLE)
+        {
+            continue;
+        }
+
+        const double angle = candidateGroup.angle;
+
+        // Direction along the wall.
+        const double ux = std::cos(angle);
+        const double uy = std::sin(angle);
+
+        // Normal perpendicular to the wall.
+        const double nx = -uy;
+        const double ny = ux;
+
+        // Calculate the candidate wall's average offset.
+        double candidateOffset = 0.0;
+
+        for (const Wall& wall : candidateGroup.segments)
+        {
+            const double midX =
+                (wall.start.x + wall.end.x) / 2.0;
+
+            const double midY =
+                (wall.start.y + wall.end.y) / 2.0;
+
+            candidateOffset += nx * midX + ny * midY;
+        }
+
+        candidateOffset /=
+            static_cast<double>(candidateGroup.segments.size());
+
+        // Project each segment onto the wall direction.
+        struct ProjectionInterval
+        {
+            double minProjection;
+            double maxProjection;
+        };
+
+        std::vector<ProjectionInterval> intervals;
+
+        for (const Wall& wall : candidateGroup.segments)
+        {
+            const double p1 =
+                ux * wall.start.x + uy * wall.start.y;
+
+            const double p2 =
+                ux * wall.end.x + uy * wall.end.y;
+
+            intervals.push_back({
+                std::min(p1, p2),
+                std::max(p1, p2)
+            });
+        }
+
+        if (intervals.size() < 2)
+            continue;
+
+        // Sort the wall segments along the wall.
+        std::sort(
+            intervals.begin(),
+            intervals.end(),
+            [](const ProjectionInterval& a,
+               const ProjectionInterval& b)
+            {
+                return a.minProjection < b.minProjection;
+            });
+
+        // Examine the gaps between consecutive wall segments.
+        for (size_t i = 0; i + 1 < intervals.size(); ++i)
+        {
+            const ProjectionInterval& previous = intervals[i];
+            const ProjectionInterval& next = intervals[i + 1];
+
+            const double doorwayWidth =
+                next.minProjection - previous.maxProjection;
+
+            // Ignore gaps that are too small or too large.
+            if (doorwayWidth < MIN_DOORWAY_WIDTH ||
+                doorwayWidth > MAX_DOORWAY_WIDTH)
+            {
+                continue;
+            }
+
+            // Look for another approximately parallel wall
+            // beyond the candidate doorway.
+            bool supportedByFarWall = false;
+
+            for (size_t otherIndex = 0;
+                 otherIndex < groups.size();
+                 ++otherIndex)
+            {
+                if (otherIndex == groupIndex)
+                    continue;
+
+                const WallGroup& otherGroup = groups[otherIndex];
+
+                // Check that the other wall is approximately parallel.
+                double angleDifference =
+                    std::fabs(candidateGroup.angle - otherGroup.angle);
+
+                angleDifference =
+                    std::min(angleDifference,
+                             M_PI - angleDifference);
+
+                if (angleDifference > MAX_PARALLEL_ANGLE)
+                    continue;
+
+                // Calculate the other wall's offset using the
+                // candidate wall's normal.
+                double otherOffset = 0.0;
+
+                for (const Wall& wall : otherGroup.segments)
+                {
+                    const double midX =
+                        (wall.start.x + wall.end.x) / 2.0;
+
+                    const double midY =
+                        (wall.start.y + wall.end.y) / 2.0;
+
+                    otherOffset += nx * midX + ny * midY;
+                }
+
+                otherOffset /=
+                    static_cast<double>(otherGroup.segments.size());
+
+                // The supporting wall must be at least 1m beyond
+                // the candidate wall, on its outward side.
+                bool isBeyond = false;
+
+                if (candidateOffset < 0.0)
+                {
+                    isBeyond =
+                        otherOffset <
+                        candidateOffset - MIN_BEYOND_DISTANCE;
+                }
+                else
+                {
+                    isBeyond =
+                        otherOffset >
+                        candidateOffset + MIN_BEYOND_DISTANCE;
+                }
+
+                if (!isBeyond)
+                    continue;
+
+                // Check overlap against individual wall segments.
+                // This avoids treating two separated segments as
+                // though they form one continuous supporting wall.
+                bool overlapsOpening = false;
+
+                for (const Wall& wall : otherGroup.segments)
+                {
+                    const double p1 =
+                        ux * wall.start.x + uy * wall.start.y;
+
+                    const double p2 =
+                        ux * wall.end.x + uy * wall.end.y;
+
+                    const double segmentMin = std::min(p1, p2);
+                    const double segmentMax = std::max(p1, p2);
+
+                    const double overlap =
+                        std::min(next.minProjection, segmentMax) -
+                        std::max(previous.maxProjection, segmentMin);
+
+                    if (overlap >= MIN_OPENING_OVERLAP)
+                    {
+                        overlapsOpening = true;
+                        break;
+                    }
+                }
+
+                if (!overlapsOpening)
+                    continue;
+
+                supportedByFarWall = true;
+                break;
+            }
+
+            // Only accept gaps supported by a wall beyond them.
+            if (!supportedByFarWall)
+                continue;
+
+            // Convert the opening's projected endpoints back
+            // into map coordinates.
+            Doorway doorway;
+
+            doorway.start.x =
+                ux * previous.maxProjection + nx * candidateOffset;
+
+            doorway.start.y =
+                uy * previous.maxProjection + ny * candidateOffset;
+
+            doorway.end.x =
+                ux * next.minProjection + nx * candidateOffset;
+
+            doorway.end.y =
+                uy * next.minProjection + ny * candidateOffset;
+
+            doorway.width = doorwayWidth;
+
+            // Room IDs remain -1 until room detection is implemented.
+            detectedDoorways.push_back(doorway);
+        }
+    }
+
+    return detectedDoorways;
+}
+
+void Map::update()
+{
     std::vector<Coordinate> coordinates;
+
     for (const auto& scan : scans) {
         coordinates.insert(
             coordinates.end(),
@@ -569,25 +1124,228 @@ void Map::update() {
         );
     }
 
+    // Detect all linear features in the accumulated map.
     walls = detectWalls(coordinates);
+    std::cout << "\nWall segment coordinates:\n";
 
-    // Detect corners
+    for (size_t i = 0; i < walls.size(); ++i) {
+        const auto& w = walls[i];
+
+        std::cout
+            << "Wall " << i + 1
+            << ": ("
+            << w.start.x << ", " << w.start.y
+            << ") -> ("
+            << w.end.x << ", " << w.end.y
+            << "), length = " << w.length
+            << ", observations = " << w.scanObservations
+            << '\n';
+    }
+
+    // Count how many individual scans observe each feature.
+    for (auto& wall : walls) {
+
+        wall.scanObservations = 0;
+
+        for (const auto& scan : scans) {
+
+            std::vector<Coordinate> scanPoints =
+                scan.worldPoints;
+
+            std::vector<Wall> scanWalls =
+                detectWalls(scanPoints);
+
+            bool observed = false;
+
+            for (const auto& scanWall : scanWalls) {
+
+                if (sameWall(wall, scanWall)) {
+                    observed = true;
+                    break;
+                }
+            }
+
+            if (observed)
+                wall.scanObservations++;
+        }
+    }
+
+    // Identify candidate room boundary segments.
+    std::vector<Wall> boundaryCandidates;
+
+    for (const auto& wall : walls)
+    {
+        if (isRoomBoundaryCandidate(wall))
+            boundaryCandidates.push_back(wall);
+    }
+
+    std::cout << "\nCandidate room boundaries:\n";
+
+    for (size_t i = 0; i < boundaryCandidates.size(); ++i)
+    {
+        const auto& w = boundaryCandidates[i];
+
+        std::cout
+            << "Boundary " << i + 1
+            << ": ("
+            << w.start.x << ", " << w.start.y
+            << ") -> ("
+            << w.end.x << ", " << w.end.y
+            << "), length = " << w.length
+            << " m, observations = "
+            << w.scanObservations
+            << '\n';
+    }
+
+    const auto wallGroups = groupWallSegments(walls);
+    std::cout << "\nGrouped wall alignments:\n";
+
+    for (std::size_t i = 0; i < wallGroups.size(); ++i)
+    {
+        const auto& group = wallGroups[i];
+
+        std::cout << "\nGroup " << i + 1
+                << ": " << group.segments.size()
+                << " segments\n";
+
+        for (const auto& segment : group.segments)
+        {
+            std::cout
+                << "  ("
+                << segment.start.x << ", "
+                << segment.start.y << ") -> ("
+                << segment.end.x << ", "
+                << segment.end.y << ")"
+                << ", length = " << segment.length
+                << ", observations = "
+                << segment.scanObservations
+                << '\n';
+        }
+    }
+
+    const auto structuralCandidates =
+        findStructuralWallCandidates(wallGroups);
+
+    std::cout << "\nStructural wall candidates:\n";
+
+    for (std::size_t i = 0;
+        i < structuralCandidates.size(); ++i)
+    {
+        const auto& group = structuralCandidates[i];
+
+        double totalLength = 0.0;
+        int maxObservations = 0;
+
+        for (const Wall& segment : group.segments)
+        {
+            totalLength += segment.length;
+
+            maxObservations =
+                std::max(maxObservations,
+                        segment.scanObservations);
+        }
+
+        std::cout << "Candidate " << i + 1
+                << ": "
+                << group.segments.size()
+                << " segments"
+                << ", combined length = "
+                << totalLength
+                << " m"
+                << ", observations = "
+                << maxObservations
+                << '\n';
+    }
+
+
+    std::cout << "\nStructural wall gaps:\n";
+
+    for (std::size_t i = 0;
+        i < structuralCandidates.size(); ++i)
+    {
+        const auto& group = structuralCandidates[i];
+
+        const double ux = std::cos(group.angle);
+        const double uy = std::sin(group.angle);
+
+        std::vector<std::pair<double, double>> intervals;
+
+        for (const Wall& segment : group.segments)
+        {
+            const double p1 =
+                ux * segment.start.x +
+                uy * segment.start.y;
+
+            const double p2 =
+                ux * segment.end.x +
+                uy * segment.end.y;
+
+            intervals.push_back({
+                std::min(p1, p2),
+                std::max(p1, p2)
+            });
+        }
+
+        std::sort(intervals.begin(), intervals.end());
+
+        std::cout << "\nCandidate " << i + 1 << ":\n";
+
+        for (std::size_t j = 1;
+            j < intervals.size(); ++j)
+        {
+            const double gap =
+                intervals[j].first -
+                intervals[j - 1].second;
+
+            if (gap > 0.05)
+            {
+                std::cout << "  Gap: "
+                        << gap
+                        << " m"
+                        << '\n';
+            }
+        }
+
+        if (intervals.size() == 1)
+        {
+            std::cout << "  No gaps between segments\n";
+        }
+    }
+
+    doorways = detectDoorways(structuralCandidates);
+
+    std::cout << "\nDetected doorways:\n";
+
+    for (const Doorway& doorway : doorways)
+    {
+        std::cout
+            << "Doorway: ("
+            << doorway.start.x << ", "
+            << doorway.start.y << ") -> ("
+            << doorway.end.x << ", "
+            << doorway.end.y << ")"
+            << ", width = " << doorway.width
+            << " m\n";
+    }
+
+
+    // Detect corners using all linear features for now.
     corners = detectCorners(walls);
 
-    // Sort corners around the room
     sortCorners(corners);
 
-    // Calculate room dimensions
     room = calculateRoomSize(corners);
 
-    // Display results
-    std::cout << "\nDetected corners:\n";
+    std::cout << "\nDetected linear features:\n";
 
-    for (size_t i = 0; i < corners.size(); ++i) {
-        std::cout << "Corner " << i + 1
-                << ": "
-                << corners[i].x << ", "
-                << corners[i].y << "\n";
+    for (size_t i = 0; i < walls.size(); ++i) {
+
+        std::cout
+            << "Feature " << i + 1
+            << ": length = " << walls[i].length
+            << " m, observations = "
+            << walls[i].scanObservations
+            << std::endl;
     }
 
     std::cout << "\nRoom measurements:\n";
@@ -609,5 +1367,7 @@ MapMessage Map::getMessage() const {
     }
     message.corners = corners;
     message.room = room;
+    message.rooms = rooms;
+    message.doorways = doorways;
     return message;
 }

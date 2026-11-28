@@ -582,7 +582,7 @@ void processLidarData(bool clearCoordinates = true) {
         angle += angleIncrement;
     }
 
-  PoseCorrection poseCorrection = map.addScan(scan, pose);
+  PoseCorrection poseCorrection = map.addScan(scan, pose, poseSource == PoseSource::WORLD);
   if (poseCorrection.success) {
     correctedPose = poseCorrection.correctedPose;
     // mapToOdom takes the odometry pose onto the corrected one (it's what

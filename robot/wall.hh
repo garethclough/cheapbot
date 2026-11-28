@@ -13,6 +13,7 @@ public:
     Coordinate end{0.0, 0.0};            // the other end, metres
     int inliers = 0;                     // number of points on the wall
     double length = 0.0;                 // distance from start to end, metres
+    int scanObservations = 0;  // Number of independent scans observing this segment
 };
 
 #endif
