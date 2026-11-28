@@ -39,16 +39,16 @@
             <direction>-0.5 0.1 -0.9</direction>
         </light>
         <!-- Right wall -->
-        <model name='wall_right'>
+        <!-- East wall of the first room, shared with the second room. It has a
+             2.4 m doorway from y = -1.2 to 1.2: the robot is ~1.6 m wide with its
+             wheels, so it needs a wide opening. -->
+        <!-- Shared wall, north of the doorway (y 1.2 to 5). -->
+        <model name='wall_right_north'>
             <static>true</static>
-            <pose>5 0 0 0 0 0</pose>
+            <pose>5 3.1 0 0 0 0</pose>
             <link name='box'>
                 <visual name='visual'>
-                    <geometry>
-                        <box>
-                            <size>0.5 10.0 2.0</size>
-                        </box>
-                    </geometry>
+                    <geometry><box><size>0.5 3.8 2.0</size></box></geometry>
                     <material>
                         <ambient>0.0 0.0 1.0 1</ambient>
                         <diffuse>0.0 0.0 1.0 1</diffuse>
@@ -56,11 +56,25 @@
                     </material>
                 </visual>
                 <collision name='collision'>
-                    <geometry>
-                        <box>
-                            <size>0.5 10.0 2.0</size>
-                        </box>
-                    </geometry>
+                    <geometry><box><size>0.5 3.8 2.0</size></box></geometry>
+                </collision>
+            </link>
+        </model>
+        <!-- Shared wall, south of the doorway (y -5 to -1.2). -->
+        <model name='wall_right_south'>
+            <static>true</static>
+            <pose>5 -3.1 0 0 0 0</pose>
+            <link name='box'>
+                <visual name='visual'>
+                    <geometry><box><size>0.5 3.8 2.0</size></box></geometry>
+                    <material>
+                        <ambient>0.0 0.0 1.0 1</ambient>
+                        <diffuse>0.0 0.0 1.0 1</diffuse>
+                        <specular>0.0 0.0 1.0 1</specular>
+                    </material>
+                </visual>
+                <collision name='collision'>
+                    <geometry><box><size>0.5 3.8 2.0</size></box></geometry>
                 </collision>
             </link>
         </model>
@@ -143,6 +157,100 @@
                         </box>
                     </geometry>
                 </collision>
+            </link>
+        </model>
+        <!-- ================= Second room =================
+             East of the first room, through the doorway. Inside it is
+             5.5 m (x 5.25 to 10.75) by 9.5 m (y -4.75 to 4.75); its far wall
+             is within the lidar's 10 m range when the robot looks through
+             the doorway from the middle of the first room. -->
+        <!-- Second room, north wall. -->
+        <model name='room2_wall_north'>
+            <static>true</static>
+            <pose>8 5 0 0 0 0</pose>
+            <link name='box'>
+                <visual name='visual'>
+                    <geometry><box><size>6.0 0.5 2.0</size></box></geometry>
+                    <material>
+                        <ambient>0.3 0.5 1.0 1</ambient>
+                        <diffuse>0.3 0.5 1.0 1</diffuse>
+                        <specular>0.3 0.5 1.0 1</specular>
+                    </material>
+                </visual>
+                <collision name='collision'>
+                    <geometry><box><size>6.0 0.5 2.0</size></box></geometry>
+                </collision>
+            </link>
+        </model>
+        <!-- Second room, south wall. -->
+        <model name='room2_wall_south'>
+            <static>true</static>
+            <pose>8 -5 0 0 0 0</pose>
+            <link name='box'>
+                <visual name='visual'>
+                    <geometry><box><size>6.0 0.5 2.0</size></box></geometry>
+                    <material>
+                        <ambient>0.3 0.5 1.0 1</ambient>
+                        <diffuse>0.3 0.5 1.0 1</diffuse>
+                        <specular>0.3 0.5 1.0 1</specular>
+                    </material>
+                </visual>
+                <collision name='collision'>
+                    <geometry><box><size>6.0 0.5 2.0</size></box></geometry>
+                </collision>
+            </link>
+        </model>
+        <!-- Second room, east (far) wall. -->
+        <model name='room2_wall_east'>
+            <static>true</static>
+            <pose>11 0 0 0 0 0</pose>
+            <link name='box'>
+                <visual name='visual'>
+                    <geometry><box><size>0.5 10.5 2.0</size></box></geometry>
+                    <material>
+                        <ambient>0.3 0.5 1.0 1</ambient>
+                        <diffuse>0.3 0.5 1.0 1</diffuse>
+                        <specular>0.3 0.5 1.0 1</specular>
+                    </material>
+                </visual>
+                <collision name='collision'>
+                    <geometry><box><size>0.5 10.5 2.0</size></box></geometry>
+                </collision>
+            </link>
+        </model>
+        <!-- Double door in the doorway, both leaves standing open against the
+             shared wall inside the second room, so the doorway is clear.
+             1 m tall to match the walls (which show 1 m above the floor). -->
+        <model name='door'>
+            <static>true</static>
+            <pose>5.275 0 0 0 0 0</pose>
+            <link name='link'>
+                <collision name='leaf_north_collision'>
+                    <pose>0 1.8 0.5 0 0 0</pose>
+                    <geometry><box><size>0.05 1.2 1.0</size></box></geometry>
+                </collision>
+                <visual name='leaf_north_visual'>
+                    <pose>0 1.8 0.5 0 0 0</pose>
+                    <geometry><box><size>0.05 1.2 1.0</size></box></geometry>
+                    <material>
+                        <ambient>0.6 0.4 0.2 1</ambient>
+                        <diffuse>0.6 0.4 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+                <collision name='leaf_south_collision'>
+                    <pose>0 -1.8 0.5 0 0 0</pose>
+                    <geometry><box><size>0.05 1.2 1.0</size></box></geometry>
+                </collision>
+                <visual name='leaf_south_visual'>
+                    <pose>0 -1.8 0.5 0 0 0</pose>
+                    <geometry><box><size>0.05 1.2 1.0</size></box></geometry>
+                    <material>
+                        <ambient>0.6 0.4 0.2 1</ambient>
+                        <diffuse>0.6 0.4 0.2 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
             </link>
         </model>
         <model name="ground_plane">

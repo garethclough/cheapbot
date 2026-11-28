@@ -33,6 +33,11 @@ public:
         t.position.y = to.position.y - (s * from.position.x + c * from.position.y);
         return t;
     }
+
+    void clear() {
+        yaw = 0;
+        position.clear();
+    }
 };
 
 #endif
