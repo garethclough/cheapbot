@@ -11,6 +11,8 @@
 #include <atomic>
 #include <csignal>
 #include <algorithm>
+#include <cstdio>
+#include <limits>
 #include <functional>
 #include <map>
 #include <sstream>
@@ -105,6 +107,10 @@ struct RoomScan {
   // The first scan normally clears the map. A scan of a newly entered room
   // turns this off, so the rooms already mapped are kept.
   bool clearMapFirst = true;
+  // Heading when the scan started. Turns are relative to it, so all four
+  // directions are covered whichever way the robot is facing (e.g. after
+  // driving into a room through a doorway).
+  double startYaw = 0.0;
 
   void reset() {
     mode = RoomScanMode::INIT;
@@ -114,7 +120,7 @@ struct RoomScan {
 
   float getTurnAngle() const {
     double step = 2 * M_PI / numScans;
-    double angle = currentScan * step;
+    double angle = Pose::normalizeAngle(startYaw + currentScan * step);
     return angle;
   }
 };
@@ -646,6 +652,7 @@ void scanRoomLoop() {
   switch (roomScan.mode)
   {
     case RoomScanMode::INIT:
+      roomScan.startYaw = getCurrentYaw();   // turns are relative to this
       waitingForLidarData = true;
       roomScan.mode = RoomScanMode::WAIT_FOR_ROOM_SCAN;
       std::cout << "Init room scan..." << std::endl;
@@ -705,32 +712,41 @@ void scanRoomLoop() {
 // scan, add it to the map, then go back to MOVE_FORWARD.
 // ------------------------------------------------------------------ next room
 //
-// Pick a doorway out of the room the robot is in that leads somewhere not
-// visited yet, and plan a straight route through the middle of it:
-//   1. a point in front of the doorway (so the robot lines up with it),
-//   2. a point past it (so the whole robot body is through),
-//   3. the middle of the room beyond, or, if that room hasn't been measured
-//      yet (only seen through the doorway), a point a little further in.
+// Plan the shortest route to somewhere not visited yet, through as many
+// rooms as needed. Destinations are:
+//   - a room not visited yet (go to its middle), or
+//   - a doorway into a room that hasn't been measured yet (only seen through
+//     the doorway): go a little way past it.
 // A measured room counts as visited if a scan was taken from inside it; an
-// unmeasured one if a scan was taken near that point.
+// unmeasured one if a scan was taken near the point past its doorway.
+//
+// Routes go from doorway to doorway in straight lines (rooms are convex, so
+// a straight line between two points in a room stays inside it). Each
+// doorway on the way gets two waypoints, one in front of it and one past it,
+// so the robot lines up with the doorway and its whole body gets through.
 // Call with dataMutex held.
 bool planNextRoom(std::string &message)
 {
   // The robot's centre is 0.75 m behind its front and 0.25 m in front of
   // its back, so 1.2 m either side of the doorway keeps the whole body clear.
   constexpr double DOORWAY_CLEARANCE = 1.2;
+  constexpr double UNEXPLORED_DEPTH = DOORWAY_CLEARANCE + 1.0;  // metres past the doorway
+  constexpr double EXPLORED_RADIUS = 2.0;   // a scan this close = explored
+  constexpr double SIDE_CHECK = 0.6;        // metres off a doorway to test sides
 
   MapMessage mapMessage = map.getMessage();
   const std::vector<Room> &rooms = mapMessage.rooms;
+  const std::vector<Doorway> &doorways = mapMessage.doorways;
   if (rooms.empty()) {
     message = "No rooms mapped yet: run a room scan first";
     return false;
   }
 
   const Pose &pose = getCurrentPose();
+  const Coordinate start = pose.position;
   int currentRoom = -1;
   for (const Room &room : rooms) {
-    if (room.contains(pose.position)) {
+    if (room.contains(start)) {
       currentRoom = room.id;
       break;
     }
@@ -740,6 +756,25 @@ bool planNextRoom(std::string &message)
     return false;
   }
 
+  auto validRoom = [&](int id) { return id >= 0 && id < static_cast<int>(rooms.size()); };
+  auto distance = [](const Coordinate &a, const Coordinate &b) {
+    return std::hypot(a.x - b.x, a.y - b.y);
+  };
+  auto middleOf = [](const Doorway &d) {
+    return Coordinate{(d.start.x + d.end.x) / 2, (d.start.y + d.end.y) / 2};
+  };
+  // Unit vector across doorway d pointing out of room `from`.
+  auto outOf = [&](const Doorway &d, int from) {
+    const double dx = d.end.x - d.start.x, dy = d.end.y - d.start.y;
+    const double length = std::hypot(dx, dy);
+    Coordinate n{-dy / length, dx / length};
+    const Coordinate m = middleOf(d);
+    if (rooms[from].contains({m.x + n.x * SIDE_CHECK, m.y + n.y * SIDE_CHECK})) {
+      n.x = -n.x;
+      n.y = -n.y;
+    }
+    return n;
+  };
   auto visited = [&](int roomId) {
     for (const Coordinate &origin : map.getScanOrigins())
       if (rooms[roomId].contains(origin))
@@ -747,82 +782,145 @@ bool planNextRoom(std::string &message)
     return false;
   };
 
-  // The nearest doorway out of this room that leads somewhere unvisited.
-  constexpr double UNEXPLORED_DEPTH = DOORWAY_CLEARANCE + 1.0;  // metres past the doorway
-  constexpr double EXPLORED_RADIUS = 2.0;   // a scan this close = explored
-  bool found = false;
-  double nearest = std::numeric_limits<double>::max();
-  Coordinate bestMiddle{0.0, 0.0}, bestTarget{0.0, 0.0};
-  double bestNx = 0.0, bestNy = 0.0;
-  int bestRoom = -1;
-
-  for (const Doorway &d : mapMessage.doorways) {
-    int other;
-    if (d.roomA == currentRoom)
-      other = d.roomB;
-    else if (d.roomB == currentRoom)
-      other = d.roomA;
-    else
-      continue;   // not a doorway out of this room
-
-    // Unit vector at right angles to the doorway, pointing out of this room.
-    const double dx = d.end.x - d.start.x;
-    const double dy = d.end.y - d.start.y;
-    const double length = std::hypot(dx, dy);
-    if (length < 1e-9)
-      continue;
-    double nx = -dy / length;
-    double ny = dx / length;
-    const Coordinate middle{(d.start.x + d.end.x) / 2, (d.start.y + d.end.y) / 2};
-    if (rooms[currentRoom].contains({middle.x + nx * 0.6, middle.y + ny * 0.6})) {
-      nx = -nx;
-      ny = -ny;
+  // ---- Shortest distances (Dijkstra). A node is "just through doorway i,
+  // into room r", positioned at the doorway's middle. The robot starts in
+  // currentRoom at `start`.
+  struct Node { int doorway; int room; };
+  std::vector<Node> nodes;
+  for (std::size_t i = 0; i < doorways.size(); ++i) {
+    const Doorway &d = doorways[i];
+    if (validRoom(d.roomA) && validRoom(d.roomB)) {
+      nodes.push_back({static_cast<int>(i), d.roomB});   // crossing A -> B
+      nodes.push_back({static_cast<int>(i), d.roomA});   // crossing B -> A
     }
+  }
+  const double INF = std::numeric_limits<double>::max();
+  std::vector<double> cost(nodes.size(), INF);
+  std::vector<int> previous(nodes.size(), -1);   // -1 = came from the start
+  std::vector<bool> done(nodes.size(), false);
 
-    Coordinate target;
-    if (other >= 0 && other < static_cast<int>(rooms.size())) {
-      if (visited(other))
+  auto otherSide = [&](const Doorway &d, int room) {
+    return d.roomA == room ? d.roomB : d.roomA;
+  };
+  // From the start: any doorway out of the current room.
+  for (std::size_t k = 0; k < nodes.size(); ++k) {
+    const Doorway &d = doorways[nodes[k].doorway];
+    if (otherSide(d, nodes[k].room) == currentRoom)
+      cost[k] = distance(start, middleOf(d));
+  }
+  for (;;) {
+    int best = -1;
+    for (std::size_t k = 0; k < nodes.size(); ++k)
+      if (!done[k] && cost[k] < INF && (best < 0 || cost[k] < cost[best]))
+        best = static_cast<int>(k);
+    if (best < 0)
+      break;
+    done[best] = true;
+    const Coordinate here = middleOf(doorways[nodes[best].doorway]);
+    for (std::size_t k = 0; k < nodes.size(); ++k) {
+      if (done[k] || nodes[k].doorway == nodes[best].doorway)
         continue;
-      target = rooms[other].centre();
-    } else {
-      // The room beyond hasn't been measured yet: head a little way in.
-      target = {middle.x + nx * UNEXPLORED_DEPTH, middle.y + ny * UNEXPLORED_DEPTH};
+      const Doorway &d = doorways[nodes[k].doorway];
+      // Doorway k leads out of the room we're now in?
+      if (otherSide(d, nodes[k].room) != nodes[best].room)
+        continue;
+      const double c = cost[best] + distance(here, middleOf(d));
+      if (c < cost[k]) {
+        cost[k] = c;
+        previous[k] = best;
+      }
+    }
+  }
+
+  // ---- Destinations, each reached from the start or from a node.
+  // `via` is the node the robot is at before the final leg (-1 = start).
+  double bestTotal = INF;
+  int bestVia = -1;
+  int bestExitDoorway = -1;     // >= 0: final leg crosses into an unmeasured room
+  int bestRoom = -1;            // the room being headed for (-1 = unmeasured)
+  Coordinate bestTarget{0.0, 0.0};
+
+  auto consider = [&](int via, int inRoom, const Coordinate &from, double soFar) {
+    // A room not visited yet: its middle.
+    if (via >= 0 && !visited(inRoom)) {
+      const Coordinate target = rooms[inRoom].centre();
+      const double total = soFar + distance(from, target);
+      if (total < bestTotal) {
+        bestTotal = total;
+        bestVia = via;
+        bestExitDoorway = -1;
+        bestRoom = inRoom;
+        bestTarget = target;
+      }
+    }
+    // Doorways out of this room into unmeasured rooms.
+    for (std::size_t i = 0; i < doorways.size(); ++i) {
+      const Doorway &d = doorways[i];
+      if (!(d.roomA == inRoom && !validRoom(d.roomB)) &&
+          !(d.roomB == inRoom && !validRoom(d.roomA)))
+        continue;
+      const Coordinate m = middleOf(d);
+      const Coordinate n = outOf(d, inRoom);
+      const Coordinate target{m.x + n.x * UNEXPLORED_DEPTH, m.y + n.y * UNEXPLORED_DEPTH};
       bool explored = false;
       for (const Coordinate &origin : map.getScanOrigins())
-        if (std::hypot(origin.x - target.x, origin.y - target.y) < EXPLORED_RADIUS)
+        if (distance(origin, target) < EXPLORED_RADIUS)
           explored = true;
       if (explored)
         continue;
+      const double total = soFar + distance(from, m) + distance(m, target);
+      if (total < bestTotal) {
+        bestTotal = total;
+        bestVia = via;
+        bestExitDoorway = static_cast<int>(i);
+        bestRoom = -1;
+        bestTarget = target;
+      }
     }
+  };
+  consider(-1, currentRoom, start, 0.0);
+  for (std::size_t k = 0; k < nodes.size(); ++k)
+    if (cost[k] < INF)
+      consider(static_cast<int>(k), nodes[k].room,
+               middleOf(doorways[nodes[k].doorway]), cost[k]);
 
-    double distance = std::hypot(middle.x - pose.position.x, middle.y - pose.position.y);
-    if (distance < nearest) {
-      nearest = distance;
-      found = true;
-      bestMiddle = middle;
-      bestTarget = target;
-      bestNx = nx;
-      bestNy = ny;
-      bestRoom = other;
-    }
-  }
-  if (!found) {
+  if (bestTotal == INF) {
     message = "No rooms left to visit";
     return false;
   }
 
-  nextRoomTrip.waypoints = {
-    {bestMiddle.x - bestNx * DOORWAY_CLEARANCE, bestMiddle.y - bestNy * DOORWAY_CLEARANCE},
-    {bestMiddle.x + bestNx * DOORWAY_CLEARANCE, bestMiddle.y + bestNy * DOORWAY_CLEARANCE},
-    bestTarget,
-  };
+  // ---- Waypoints: for each doorway crossed (in order), a point in front
+  // of it and a point past it; then the destination.
+  std::vector<std::pair<int, int>> crossings;   // (doorway, room it leads from)
+  for (int k = bestVia; k >= 0; k = previous[k]) {
+    const Doorway &d = doorways[nodes[k].doorway];
+    crossings.insert(crossings.begin(), {nodes[k].doorway, otherSide(d, nodes[k].room)});
+  }
+  if (bestExitDoorway >= 0) {
+    const int from = bestVia >= 0 ? nodes[bestVia].room : currentRoom;
+    crossings.push_back({bestExitDoorway, from});
+  }
+
+  nextRoomTrip.waypoints.clear();
+  std::string route = "Room " + std::to_string(currentRoom);
+  for (const auto &[doorwayIndex, fromRoom] : crossings) {
+    const Doorway &d = doorways[doorwayIndex];
+    const Coordinate m = middleOf(d);
+    const Coordinate n = outOf(d, fromRoom);
+    nextRoomTrip.waypoints.push_back({m.x - n.x * DOORWAY_CLEARANCE, m.y - n.y * DOORWAY_CLEARANCE});
+    nextRoomTrip.waypoints.push_back({m.x + n.x * DOORWAY_CLEARANCE, m.y + n.y * DOORWAY_CLEARANCE});
+    const int into = otherSide(d, fromRoom);
+    route += validRoom(into) ? " -> room " + std::to_string(into) : std::string(" -> unexplored room");
+  }
+  nextRoomTrip.waypoints.push_back(bestTarget);
   nextRoomTrip.current = 0;
   nextRoomTrip.targetRoom = bestRoom;
 
-  message = (bestRoom >= 0 ? "Going to room " + std::to_string(bestRoom)
-                           : std::string("Going to an unexplored room")) +
-            " through the doorway at (" + std::to_string(bestMiddle.x) + ", " +
-            std::to_string(bestMiddle.y) + ")";
+  char length[32];
+  std::snprintf(length, sizeof length, "%.1f", bestTotal);
+  message = "Route: " + route + " (" + length + " m, " +
+            std::to_string(crossings.size()) + " doorway" +
+            (crossings.size() == 1 ? "" : "s") + ")";
   return true;
 }
 

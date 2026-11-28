@@ -48,10 +48,7 @@ private:
     bool hasReference = false;
 
     std::vector<Wall> detectWalls(std::vector<Coordinate> &coordinates);
-    // allGroups: every wall line seen, used to check something can be seen
-    // through a gap (it needn't be a structural wall).
-    std::vector<Doorway> detectDoorways(const std::vector<WallGroup>& structuralCandidates,
-                                        const std::vector<WallGroup>& allGroups);
+    std::vector<Doorway> detectDoorways(const std::vector<WallGroup>& structuralCandidates);
     // Build rooms from the structural walls; also fills in each doorway's
     // roomA/roomB.
     std::vector<Room> detectRooms(const std::vector<WallGroup>& structuralCandidates);

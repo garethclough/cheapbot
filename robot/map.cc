@@ -913,7 +913,10 @@ bool gapInClearView(const Coordinate& gapStart, const Coordinate& gapEnd,
                     const std::vector<Coordinate>& points)
 {
     constexpr double MIN_OBSERVER_DISTANCE = 0.5;  // metres from the wall
-    constexpr double WALL_MARGIN = 0.25;           // ignore the wall's own points
+    // Ignore the wall's own points, but less than an inner wall's 0.2 m
+    // thickness: seen from the room on the other side, the wall's other
+    // face must still block the view.
+    constexpr double WALL_MARGIN = 0.1;
     constexpr double EDGE_MARGIN = 0.1;            // and the gap's edges
     constexpr int MAX_BLOCKING_POINTS = 3;
 
@@ -950,17 +953,13 @@ bool gapInClearView(const Coordinate& gapStart, const Coordinate& gapEnd,
 
 }  // namespace
 
-std::vector<Doorway> Map::detectDoorways(const std::vector<WallGroup>& structuralCandidates,
-                                        const std::vector<WallGroup>& allGroups)
+std::vector<Doorway> Map::detectDoorways(const std::vector<WallGroup>& structuralCandidates)
 {
     // 0.9 m: the robot needs ~0.7 m. Gaps behind furniture are still
     // rejected, because no wall can be seen through them.
     constexpr double MIN_DOORWAY_WIDTH = 0.9;
     constexpr double MAX_DOORWAY_WIDTH = 2.6;
     constexpr double MAX_VERTICAL_ANGLE = 10.0 * M_PI / 180.0;
-    constexpr double MAX_PARALLEL_ANGLE = 10.0 * M_PI / 180.0;
-    constexpr double MIN_BEYOND_DISTANCE = 1.0;
-    constexpr double MIN_OPENING_OVERLAP = 0.5;
 
     std::vector<Doorway> detectedDoorways;
 
@@ -1061,125 +1060,25 @@ std::vector<Doorway> Map::detectDoorways(const std::vector<WallGroup>& structura
                 continue;
             }
 
-            // Look for another approximately parallel wall
-            // beyond the candidate doorway.
-            bool supportedByFarWall = false;
-
-            // Search every wall line seen, not just structural ones: a
-            // wall seen only through the gap comes from a single scan and
-            // is often too short to count as structural. (The candidate's
-            // own line can't pass the 'beyond' test below.)
-            for (const WallGroup& otherGroup : allGroups)
-            {
-
-                // Check that the other wall is approximately parallel.
-                double angleDifference =
-                    std::fabs(candidateGroup.angle - otherGroup.angle);
-
-                angleDifference =
-                    std::min(angleDifference,
-                             M_PI - angleDifference);
-
-                if (angleDifference > MAX_PARALLEL_ANGLE)
-                    continue;
-
-                // Calculate the other wall's offset using the
-                // candidate wall's normal.
-                double otherOffset = 0.0;
-
-                for (const Wall& wall : otherGroup.segments)
-                {
-                    const double midX =
-                        (wall.start.x + wall.end.x) / 2.0;
-
-                    const double midY =
-                        (wall.start.y + wall.end.y) / 2.0;
-
-                    otherOffset += nx * midX + ny * midY;
-                }
-
-                otherOffset /=
-                    static_cast<double>(otherGroup.segments.size());
-
-                // The supporting wall must be at least 1m beyond
-                // the candidate wall, on the far side from where the
-                // robot is scanning (its latest scan position).
-                const Coordinate observer = scanOrigins.empty()
-                    ? Coordinate{0.0, 0.0} : scanOrigins.back();
-                const double observerOffset =
-                    nx * observer.x + ny * observer.y;
-                bool isBeyond = false;
-
-                if (observerOffset > candidateOffset)
-                {
-                    isBeyond =
-                        otherOffset <
-                        candidateOffset - MIN_BEYOND_DISTANCE;
-                }
-                else
-                {
-                    isBeyond =
-                        otherOffset >
-                        candidateOffset + MIN_BEYOND_DISTANCE;
-                }
-
-                if (!isBeyond)
-                    continue;
-
-                // Check overlap against individual wall segments.
-                // This avoids treating two separated segments as
-                // though they form one continuous supporting wall.
-                bool overlapsOpening = false;
-
-                for (const Wall& wall : otherGroup.segments)
-                {
-                    const double p1 =
-                        ux * wall.start.x + uy * wall.start.y;
-
-                    const double p2 =
-                        ux * wall.end.x + uy * wall.end.y;
-
-                    const double segmentMin = std::min(p1, p2);
-                    const double segmentMax = std::max(p1, p2);
-
-                    const double overlap =
-                        std::min(next.minProjection, segmentMax) -
-                        std::max(previous.maxProjection, segmentMin);
-
-                    if (overlap >= MIN_OPENING_OVERLAP)
-                    {
-                        overlapsOpening = true;
-                        break;
-                    }
-                }
-
-                if (!overlapsOpening)
-                    continue;
-
-                supportedByFarWall = true;
-                break;
-            }
-
-            // Accept the gap if a wall was seen beyond it, or if the robot
-            // had a clear view of it from somewhere it scanned (even if
-            // nothing was seen beyond: the rays may have gone out of range).
-            if (!supportedByFarWall)
-            {
-                std::vector<Coordinate> allPoints;
-                for (const Scan& scan : scans)
-                    allPoints.insert(allPoints.end(),
-                                     scan.worldPoints.begin(),
-                                     scan.worldPoints.end());
-                const Coordinate gapStart{
-                    ux * previous.maxProjection + nx * candidateOffset,
-                    uy * previous.maxProjection + ny * candidateOffset};
-                const Coordinate gapEnd{
-                    ux * next.minProjection + nx * candidateOffset,
-                    uy * next.minProjection + ny * candidateOffset};
-                if (!gapInClearView(gapStart, gapEnd, nx, ny, candidateOffset,
-                                    scanOrigins, allPoints))
-                    continue;
-            }
+            // The gap is a doorway if the robot had a clear view of it from
+            // somewhere it scanned: nothing between that spot and the gap.
+            // Anything (or nothing, if the rays went out of range) may be
+            // seen beyond it. Furniture in front of a wall blocks the view of
+            // the wall's "gap" behind it.
+            std::vector<Coordinate> allPoints;
+            for (const Scan& scan : scans)
+                allPoints.insert(allPoints.end(),
+                                 scan.worldPoints.begin(),
+                                 scan.worldPoints.end());
+            const Coordinate gapStart{
+                ux * previous.maxProjection + nx * candidateOffset,
+                uy * previous.maxProjection + ny * candidateOffset};
+            const Coordinate gapEnd{
+                ux * next.minProjection + nx * candidateOffset,
+                uy * next.minProjection + ny * candidateOffset};
+            if (!gapInClearView(gapStart, gapEnd, nx, ny, candidateOffset,
+                                scanOrigins, allPoints))
+                continue;
 
             // Convert the opening's projected endpoints back
             // into map coordinates.
@@ -1557,6 +1456,61 @@ std::vector<Room> Map::detectRooms(const std::vector<WallGroup>& structuralCandi
     return found;
 }
 
+// ------------------------------------------------------- duplicate doorways
+
+// The same doorway is often found more than once: from both faces of its
+// wall, and with different widths when part of the wall beside it was hidden
+// from one side. Two doorways are the same if they run the same way and
+// their middles are close (allowing for the wall's thickness). Of each set,
+// keep the narrowest: a wider version includes wall that was hidden.
+std::vector<Doorway> mergeDuplicateDoorways(const std::vector<Doorway>& doorways)
+{
+    constexpr double MAX_ANGLE = 10.0 * M_PI / 180.0;
+    constexpr double MAX_ALONG = 0.8;    // metres between middles along the wall
+    constexpr double MAX_ACROSS = 0.6;   // metres across it (thickest wall 0.5 m)
+
+    std::vector<Doorway> sorted = doorways;
+    std::sort(sorted.begin(), sorted.end(),
+              [](const Doorway& a, const Doorway& b) { return a.width < b.width; });
+
+    std::vector<Doorway> merged;
+    for (const Doorway& door : sorted)
+    {
+        const double dx = door.end.x - door.start.x;
+        const double dy = door.end.y - door.start.y;
+        const double length = std::hypot(dx, dy);
+        if (length < 1e-9)
+            continue;
+        const double ux = dx / length, uy = dy / length;
+        const double mx = (door.start.x + door.end.x) / 2;
+        const double my = (door.start.y + door.end.y) / 2;
+
+        bool duplicate = false;
+        for (const Doorway& kept : merged)
+        {
+            const double kx = kept.end.x - kept.start.x;
+            const double ky = kept.end.y - kept.start.y;
+            const double keptLength = std::hypot(kx, ky);
+            // Angle between the two, ignoring which way round each runs.
+            const double cosine = std::fabs(ux * kx + uy * ky) / keptLength;
+            if (cosine < std::cos(MAX_ANGLE))
+                continue;
+            const double ox = (kept.start.x + kept.end.x) / 2 - mx;
+            const double oy = (kept.start.y + kept.end.y) / 2 - my;
+            const double along = std::fabs(ox * ux + oy * uy);
+            const double across = std::fabs(-ox * uy + oy * ux);
+            if (along <= MAX_ALONG && across <= MAX_ACROSS)
+            {
+                duplicate = true;   // a narrower copy is already kept
+                break;
+            }
+        }
+        if (!duplicate)
+            merged.push_back(door);
+    }
+    return merged;
+}
+
 // ------------------------------------------------------------ frozen rooms
 
 namespace {
@@ -1874,7 +1828,8 @@ void Map::update()
         }
     }
 
-    doorways = detectDoorways(structuralCandidates, wallGroups);
+    doorways = mergeDuplicateDoorways(
+        detectDoorways(structuralCandidates));
 
     std::cout << "\nDetected doorways:\n";
 

@@ -39,9 +39,1838 @@
             <direction>-0.5 0.1 -0.9</direction>
         </light>
         <!-- Right wall -->
+        <!-- ================= Floor tiles =================
+             0.5 m tiles with dark grout, a different pair of colours per
+             room. Visual only (nothing to collide with), and far below the
+             lidar's 0.5 m scan height, so they don't appear in scans. -->
+        <model name='floor_tiles'>
+            <static>true</static>
+            <link name='link'>
+                <visual name='lounge_grout'>
+                    <pose>0.0250 0.0250 0.0010 0 0 0</pose>
+                    <geometry><box><size>5.7500 4.7500 0.0020</size></box></geometry>
+                    <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_0_0'>
+                    <pose>-2.6000 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_0_1'>
+                    <pose>-2.6000 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_0_2'>
+                    <pose>-2.6000 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_0_3'>
+                    <pose>-2.6000 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_0_4'>
+                    <pose>-2.6000 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_0_5'>
+                    <pose>-2.6000 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_0_6'>
+                    <pose>-2.6000 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_0_7'>
+                    <pose>-2.6000 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_0_8'>
+                    <pose>-2.6000 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_0_9'>
+                    <pose>-2.6000 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_1_0'>
+                    <pose>-2.1000 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_1_1'>
+                    <pose>-2.1000 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_1_2'>
+                    <pose>-2.1000 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_1_3'>
+                    <pose>-2.1000 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_1_4'>
+                    <pose>-2.1000 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_1_5'>
+                    <pose>-2.1000 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_1_6'>
+                    <pose>-2.1000 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_1_7'>
+                    <pose>-2.1000 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_1_8'>
+                    <pose>-2.1000 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_1_9'>
+                    <pose>-2.1000 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_2_0'>
+                    <pose>-1.6000 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_2_1'>
+                    <pose>-1.6000 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_2_2'>
+                    <pose>-1.6000 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_2_3'>
+                    <pose>-1.6000 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_2_4'>
+                    <pose>-1.6000 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_2_5'>
+                    <pose>-1.6000 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_2_6'>
+                    <pose>-1.6000 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_2_7'>
+                    <pose>-1.6000 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_2_8'>
+                    <pose>-1.6000 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_2_9'>
+                    <pose>-1.6000 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_3_0'>
+                    <pose>-1.1000 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_3_1'>
+                    <pose>-1.1000 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_3_2'>
+                    <pose>-1.1000 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_3_3'>
+                    <pose>-1.1000 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_3_4'>
+                    <pose>-1.1000 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_3_5'>
+                    <pose>-1.1000 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_3_6'>
+                    <pose>-1.1000 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_3_7'>
+                    <pose>-1.1000 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_3_8'>
+                    <pose>-1.1000 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_3_9'>
+                    <pose>-1.1000 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_4_0'>
+                    <pose>-0.6000 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_4_1'>
+                    <pose>-0.6000 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_4_2'>
+                    <pose>-0.6000 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_4_3'>
+                    <pose>-0.6000 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_4_4'>
+                    <pose>-0.6000 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_4_5'>
+                    <pose>-0.6000 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_4_6'>
+                    <pose>-0.6000 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_4_7'>
+                    <pose>-0.6000 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_4_8'>
+                    <pose>-0.6000 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_4_9'>
+                    <pose>-0.6000 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_5_0'>
+                    <pose>-0.1000 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_5_1'>
+                    <pose>-0.1000 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_5_2'>
+                    <pose>-0.1000 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_5_3'>
+                    <pose>-0.1000 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_5_4'>
+                    <pose>-0.1000 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_5_5'>
+                    <pose>-0.1000 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_5_6'>
+                    <pose>-0.1000 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_5_7'>
+                    <pose>-0.1000 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_5_8'>
+                    <pose>-0.1000 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_5_9'>
+                    <pose>-0.1000 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_6_0'>
+                    <pose>0.4000 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_6_1'>
+                    <pose>0.4000 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_6_2'>
+                    <pose>0.4000 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_6_3'>
+                    <pose>0.4000 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_6_4'>
+                    <pose>0.4000 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_6_5'>
+                    <pose>0.4000 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_6_6'>
+                    <pose>0.4000 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_6_7'>
+                    <pose>0.4000 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_6_8'>
+                    <pose>0.4000 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_6_9'>
+                    <pose>0.4000 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_7_0'>
+                    <pose>0.9000 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_7_1'>
+                    <pose>0.9000 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_7_2'>
+                    <pose>0.9000 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_7_3'>
+                    <pose>0.9000 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_7_4'>
+                    <pose>0.9000 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_7_5'>
+                    <pose>0.9000 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_7_6'>
+                    <pose>0.9000 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_7_7'>
+                    <pose>0.9000 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_7_8'>
+                    <pose>0.9000 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_7_9'>
+                    <pose>0.9000 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_8_0'>
+                    <pose>1.4000 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_8_1'>
+                    <pose>1.4000 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_8_2'>
+                    <pose>1.4000 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_8_3'>
+                    <pose>1.4000 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_8_4'>
+                    <pose>1.4000 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_8_5'>
+                    <pose>1.4000 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_8_6'>
+                    <pose>1.4000 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_8_7'>
+                    <pose>1.4000 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_8_8'>
+                    <pose>1.4000 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_8_9'>
+                    <pose>1.4000 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_9_0'>
+                    <pose>1.9000 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_9_1'>
+                    <pose>1.9000 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_9_2'>
+                    <pose>1.9000 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_9_3'>
+                    <pose>1.9000 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_9_4'>
+                    <pose>1.9000 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_9_5'>
+                    <pose>1.9000 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_9_6'>
+                    <pose>1.9000 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_9_7'>
+                    <pose>1.9000 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_9_8'>
+                    <pose>1.9000 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_9_9'>
+                    <pose>1.9000 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_10_0'>
+                    <pose>2.4000 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_10_1'>
+                    <pose>2.4000 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_10_2'>
+                    <pose>2.4000 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_10_3'>
+                    <pose>2.4000 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_10_4'>
+                    <pose>2.4000 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_10_5'>
+                    <pose>2.4000 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_10_6'>
+                    <pose>2.4000 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_10_7'>
+                    <pose>2.4000 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_10_8'>
+                    <pose>2.4000 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_10_9'>
+                    <pose>2.4000 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_11_0'>
+                    <pose>2.7750 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_11_1'>
+                    <pose>2.7750 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_11_2'>
+                    <pose>2.7750 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_11_3'>
+                    <pose>2.7750 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_11_4'>
+                    <pose>2.7750 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_11_5'>
+                    <pose>2.7750 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_11_6'>
+                    <pose>2.7750 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_11_7'>
+                    <pose>2.7750 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_11_8'>
+                    <pose>2.7750 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.74 0.65 0.5 1</ambient><diffuse>0.74 0.65 0.5 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='lounge_tile_11_9'>
+                    <pose>2.7750 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.82 0.74 0.6 1</ambient><diffuse>0.82 0.74 0.6 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_grout'>
+                    <pose>4.9750 0.0250 0.0010 0 0 0</pose>
+                    <geometry><box><size>3.7500 4.7500 0.0020</size></box></geometry>
+                    <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_0_0'>
+                    <pose>3.3500 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_0_1'>
+                    <pose>3.3500 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_0_2'>
+                    <pose>3.3500 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_0_3'>
+                    <pose>3.3500 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_0_4'>
+                    <pose>3.3500 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_0_5'>
+                    <pose>3.3500 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_0_6'>
+                    <pose>3.3500 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_0_7'>
+                    <pose>3.3500 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_0_8'>
+                    <pose>3.3500 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_0_9'>
+                    <pose>3.3500 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_1_0'>
+                    <pose>3.8500 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_1_1'>
+                    <pose>3.8500 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_1_2'>
+                    <pose>3.8500 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_1_3'>
+                    <pose>3.8500 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_1_4'>
+                    <pose>3.8500 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_1_5'>
+                    <pose>3.8500 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_1_6'>
+                    <pose>3.8500 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_1_7'>
+                    <pose>3.8500 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_1_8'>
+                    <pose>3.8500 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_1_9'>
+                    <pose>3.8500 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_2_0'>
+                    <pose>4.3500 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_2_1'>
+                    <pose>4.3500 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_2_2'>
+                    <pose>4.3500 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_2_3'>
+                    <pose>4.3500 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_2_4'>
+                    <pose>4.3500 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_2_5'>
+                    <pose>4.3500 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_2_6'>
+                    <pose>4.3500 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_2_7'>
+                    <pose>4.3500 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_2_8'>
+                    <pose>4.3500 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_2_9'>
+                    <pose>4.3500 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_3_0'>
+                    <pose>4.8500 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_3_1'>
+                    <pose>4.8500 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_3_2'>
+                    <pose>4.8500 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_3_3'>
+                    <pose>4.8500 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_3_4'>
+                    <pose>4.8500 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_3_5'>
+                    <pose>4.8500 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_3_6'>
+                    <pose>4.8500 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_3_7'>
+                    <pose>4.8500 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_3_8'>
+                    <pose>4.8500 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_3_9'>
+                    <pose>4.8500 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_4_0'>
+                    <pose>5.3500 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_4_1'>
+                    <pose>5.3500 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_4_2'>
+                    <pose>5.3500 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_4_3'>
+                    <pose>5.3500 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_4_4'>
+                    <pose>5.3500 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_4_5'>
+                    <pose>5.3500 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_4_6'>
+                    <pose>5.3500 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_4_7'>
+                    <pose>5.3500 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_4_8'>
+                    <pose>5.3500 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_4_9'>
+                    <pose>5.3500 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_5_0'>
+                    <pose>5.8500 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_5_1'>
+                    <pose>5.8500 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_5_2'>
+                    <pose>5.8500 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_5_3'>
+                    <pose>5.8500 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_5_4'>
+                    <pose>5.8500 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_5_5'>
+                    <pose>5.8500 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_5_6'>
+                    <pose>5.8500 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_5_7'>
+                    <pose>5.8500 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_5_8'>
+                    <pose>5.8500 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_5_9'>
+                    <pose>5.8500 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_6_0'>
+                    <pose>6.3500 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_6_1'>
+                    <pose>6.3500 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_6_2'>
+                    <pose>6.3500 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_6_3'>
+                    <pose>6.3500 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_6_4'>
+                    <pose>6.3500 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_6_5'>
+                    <pose>6.3500 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_6_6'>
+                    <pose>6.3500 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_6_7'>
+                    <pose>6.3500 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_6_8'>
+                    <pose>6.3500 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_6_9'>
+                    <pose>6.3500 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_7_0'>
+                    <pose>6.7250 -2.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_7_1'>
+                    <pose>6.7250 -1.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_7_2'>
+                    <pose>6.7250 -1.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_7_3'>
+                    <pose>6.7250 -0.6000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_7_4'>
+                    <pose>6.7250 -0.1000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_7_5'>
+                    <pose>6.7250 0.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_7_6'>
+                    <pose>6.7250 0.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_7_7'>
+                    <pose>6.7250 1.4000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_7_8'>
+                    <pose>6.7250 1.9000 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='kitchen_tile_7_9'>
+                    <pose>6.7250 2.2750 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_grout'>
+                    <pose>0.0250 4.4750 0.0010 0 0 0</pose>
+                    <geometry><box><size>5.7500 3.7500 0.0020</size></box></geometry>
+                    <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_0_0'>
+                    <pose>-2.6000 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_0_1'>
+                    <pose>-2.6000 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_0_2'>
+                    <pose>-2.6000 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_0_3'>
+                    <pose>-2.6000 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_0_4'>
+                    <pose>-2.6000 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_0_5'>
+                    <pose>-2.6000 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_0_6'>
+                    <pose>-2.6000 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_0_7'>
+                    <pose>-2.6000 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_1_0'>
+                    <pose>-2.1000 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_1_1'>
+                    <pose>-2.1000 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_1_2'>
+                    <pose>-2.1000 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_1_3'>
+                    <pose>-2.1000 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_1_4'>
+                    <pose>-2.1000 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_1_5'>
+                    <pose>-2.1000 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_1_6'>
+                    <pose>-2.1000 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_1_7'>
+                    <pose>-2.1000 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_2_0'>
+                    <pose>-1.6000 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_2_1'>
+                    <pose>-1.6000 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_2_2'>
+                    <pose>-1.6000 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_2_3'>
+                    <pose>-1.6000 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_2_4'>
+                    <pose>-1.6000 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_2_5'>
+                    <pose>-1.6000 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_2_6'>
+                    <pose>-1.6000 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_2_7'>
+                    <pose>-1.6000 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_3_0'>
+                    <pose>-1.1000 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_3_1'>
+                    <pose>-1.1000 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_3_2'>
+                    <pose>-1.1000 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_3_3'>
+                    <pose>-1.1000 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_3_4'>
+                    <pose>-1.1000 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_3_5'>
+                    <pose>-1.1000 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_3_6'>
+                    <pose>-1.1000 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_3_7'>
+                    <pose>-1.1000 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_4_0'>
+                    <pose>-0.6000 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_4_1'>
+                    <pose>-0.6000 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_4_2'>
+                    <pose>-0.6000 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_4_3'>
+                    <pose>-0.6000 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_4_4'>
+                    <pose>-0.6000 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_4_5'>
+                    <pose>-0.6000 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_4_6'>
+                    <pose>-0.6000 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_4_7'>
+                    <pose>-0.6000 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_5_0'>
+                    <pose>-0.1000 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_5_1'>
+                    <pose>-0.1000 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_5_2'>
+                    <pose>-0.1000 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_5_3'>
+                    <pose>-0.1000 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_5_4'>
+                    <pose>-0.1000 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_5_5'>
+                    <pose>-0.1000 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_5_6'>
+                    <pose>-0.1000 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_5_7'>
+                    <pose>-0.1000 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_6_0'>
+                    <pose>0.4000 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_6_1'>
+                    <pose>0.4000 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_6_2'>
+                    <pose>0.4000 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_6_3'>
+                    <pose>0.4000 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_6_4'>
+                    <pose>0.4000 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_6_5'>
+                    <pose>0.4000 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_6_6'>
+                    <pose>0.4000 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_6_7'>
+                    <pose>0.4000 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_7_0'>
+                    <pose>0.9000 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_7_1'>
+                    <pose>0.9000 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_7_2'>
+                    <pose>0.9000 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_7_3'>
+                    <pose>0.9000 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_7_4'>
+                    <pose>0.9000 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_7_5'>
+                    <pose>0.9000 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_7_6'>
+                    <pose>0.9000 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_7_7'>
+                    <pose>0.9000 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_8_0'>
+                    <pose>1.4000 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_8_1'>
+                    <pose>1.4000 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_8_2'>
+                    <pose>1.4000 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_8_3'>
+                    <pose>1.4000 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_8_4'>
+                    <pose>1.4000 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_8_5'>
+                    <pose>1.4000 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_8_6'>
+                    <pose>1.4000 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_8_7'>
+                    <pose>1.4000 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_9_0'>
+                    <pose>1.9000 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_9_1'>
+                    <pose>1.9000 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_9_2'>
+                    <pose>1.9000 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_9_3'>
+                    <pose>1.9000 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_9_4'>
+                    <pose>1.9000 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_9_5'>
+                    <pose>1.9000 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_9_6'>
+                    <pose>1.9000 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_9_7'>
+                    <pose>1.9000 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_10_0'>
+                    <pose>2.4000 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_10_1'>
+                    <pose>2.4000 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_10_2'>
+                    <pose>2.4000 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_10_3'>
+                    <pose>2.4000 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_10_4'>
+                    <pose>2.4000 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_10_5'>
+                    <pose>2.4000 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_10_6'>
+                    <pose>2.4000 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_10_7'>
+                    <pose>2.4000 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_11_0'>
+                    <pose>2.7750 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_11_1'>
+                    <pose>2.7750 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_11_2'>
+                    <pose>2.7750 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_11_3'>
+                    <pose>2.7750 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_11_4'>
+                    <pose>2.7750 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_11_5'>
+                    <pose>2.7750 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_11_6'>
+                    <pose>2.7750 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.68 0.68 0.72 1</ambient><diffuse>0.68 0.68 0.72 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bedroom_tile_11_7'>
+                    <pose>2.7750 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.78 0.78 0.8 1</ambient><diffuse>0.78 0.78 0.8 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_grout'>
+                    <pose>4.9750 4.4750 0.0010 0 0 0</pose>
+                    <geometry><box><size>3.7500 3.7500 0.0020</size></box></geometry>
+                    <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_0_0'>
+                    <pose>3.3500 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_0_1'>
+                    <pose>3.3500 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_0_2'>
+                    <pose>3.3500 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_0_3'>
+                    <pose>3.3500 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_0_4'>
+                    <pose>3.3500 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_0_5'>
+                    <pose>3.3500 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_0_6'>
+                    <pose>3.3500 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_0_7'>
+                    <pose>3.3500 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_1_0'>
+                    <pose>3.8500 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_1_1'>
+                    <pose>3.8500 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_1_2'>
+                    <pose>3.8500 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_1_3'>
+                    <pose>3.8500 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_1_4'>
+                    <pose>3.8500 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_1_5'>
+                    <pose>3.8500 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_1_6'>
+                    <pose>3.8500 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_1_7'>
+                    <pose>3.8500 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_2_0'>
+                    <pose>4.3500 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_2_1'>
+                    <pose>4.3500 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_2_2'>
+                    <pose>4.3500 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_2_3'>
+                    <pose>4.3500 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_2_4'>
+                    <pose>4.3500 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_2_5'>
+                    <pose>4.3500 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_2_6'>
+                    <pose>4.3500 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_2_7'>
+                    <pose>4.3500 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_3_0'>
+                    <pose>4.8500 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_3_1'>
+                    <pose>4.8500 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_3_2'>
+                    <pose>4.8500 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_3_3'>
+                    <pose>4.8500 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_3_4'>
+                    <pose>4.8500 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_3_5'>
+                    <pose>4.8500 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_3_6'>
+                    <pose>4.8500 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_3_7'>
+                    <pose>4.8500 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_4_0'>
+                    <pose>5.3500 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_4_1'>
+                    <pose>5.3500 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_4_2'>
+                    <pose>5.3500 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_4_3'>
+                    <pose>5.3500 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_4_4'>
+                    <pose>5.3500 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_4_5'>
+                    <pose>5.3500 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_4_6'>
+                    <pose>5.3500 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_4_7'>
+                    <pose>5.3500 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_5_0'>
+                    <pose>5.8500 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_5_1'>
+                    <pose>5.8500 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_5_2'>
+                    <pose>5.8500 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_5_3'>
+                    <pose>5.8500 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_5_4'>
+                    <pose>5.8500 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_5_5'>
+                    <pose>5.8500 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_5_6'>
+                    <pose>5.8500 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_5_7'>
+                    <pose>5.8500 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_6_0'>
+                    <pose>6.3500 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_6_1'>
+                    <pose>6.3500 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_6_2'>
+                    <pose>6.3500 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_6_3'>
+                    <pose>6.3500 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_6_4'>
+                    <pose>6.3500 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_6_5'>
+                    <pose>6.3500 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_6_6'>
+                    <pose>6.3500 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_6_7'>
+                    <pose>6.3500 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.4800 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_7_0'>
+                    <pose>6.7250 2.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_7_1'>
+                    <pose>6.7250 3.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_7_2'>
+                    <pose>6.7250 3.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_7_3'>
+                    <pose>6.7250 4.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_7_4'>
+                    <pose>6.7250 4.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_7_5'>
+                    <pose>6.7250 5.3500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_7_6'>
+                    <pose>6.7250 5.8500 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.4800 0.0020</size></box></geometry>
+                    <material><ambient>0.62 0.8 0.92 1</ambient><diffuse>0.62 0.8 0.92 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+                <visual name='bathroom_tile_7_7'>
+                    <pose>6.7250 6.2250 0.0030 0 0 0</pose>
+                    <geometry><box><size>0.2300 0.2300 0.0020</size></box></geometry>
+                    <material><ambient>0.85 0.93 0.98 1</ambient><diffuse>0.85 0.93 0.98 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+                </visual>
+            </link>
+        </model>
         <!-- ================= The house =================
-             Four rooms on a grid, joined in a ring by 1.4 m doorways:
-               lounge <-> kitchen <-> bathroom <-> bedroom <-> lounge
+             Four rooms on a grid, joined by 1.4 m doorways:
+               bedroom <-> lounge <-> kitchen <-> bathroom
              Walls are 2 m tall; outer walls 0.3 m thick, inner 0.2 m.
              Lounge   x -3..3, y -2.5..2.5 (robot starts in the middle, 0,0)
              Kitchen  x  3..7, y -2.5..2.5
@@ -124,7 +1953,7 @@
                 </visual>
             </link>
         </model>
-        <!-- Inner wall x = 3: lounge|kitchen (door at y 0), bedroom|bathroom (door at y 4.6). -->
+        <!-- Inner wall x = 3: lounge|kitchen (door at y 0), bedroom|bathroom (no door). -->
         <model name='inner_middle_ns'>
             <static>true</static>
             <link name='link'>
@@ -142,25 +1971,12 @@
                     </material>
                 </visual>
                 <collision name='piece1_collision'>
-                    <pose>3 2.3 1 0 0 0</pose>
-                    <geometry><box><size>0.2 3.2 2</size></box></geometry>
+                    <pose>3 3.525 1 0 0 0</pose>
+                    <geometry><box><size>0.2 5.65 2</size></box></geometry>
                 </collision>
                 <visual name='piece1_visual'>
-                    <pose>3 2.3 1 0 0 0</pose>
-                    <geometry><box><size>0.2 3.2 2</size></box></geometry>
-                    <material>
-                        <ambient>0.75 0.75 0.72 1</ambient>
-                        <diffuse>0.75 0.75 0.72 1</diffuse>
-                        <specular>0.1 0.1 0.1 1</specular>
-                    </material>
-                </visual>
-                <collision name='piece2_collision'>
-                    <pose>3 5.825 1 0 0 0</pose>
-                    <geometry><box><size>0.2 1.05 2</size></box></geometry>
-                </collision>
-                <visual name='piece2_visual'>
-                    <pose>3 5.825 1 0 0 0</pose>
-                    <geometry><box><size>0.2 1.05 2</size></box></geometry>
+                    <pose>3 3.525 1 0 0 0</pose>
+                    <geometry><box><size>0.2 5.65 2</size></box></geometry>
                     <material>
                         <ambient>0.75 0.75 0.72 1</ambient>
                         <diffuse>0.75 0.75 0.72 1</diffuse>
@@ -518,9 +2334,7 @@
                 </visual>
             </link>
         </model>
-        <!-- Bedroom: wardrobe on the north wall, 2.0 m, clear of the bathroom doorway
-             (beside the doorway it hid too much of the wall for the doorway
-             to be recognised). -->
+        <!-- Bedroom: wardrobe on the north wall, 2.0 m. -->
         <model name='wardrobe'>
             <static>true</static>
             <link name='link'>
