@@ -94,7 +94,8 @@ struct Topics
 // Must come after RoomScanMode, which it uses.
 struct RoomScan {
   RoomScanMode mode = RoomScanMode::INIT;
-  const int numScans = 3;
+  // this must be at least 4 otherwise the ScanMap.match function doesnt find the walls from the previous scan
+  const int numScans = 4;
   int currentScan = 0;
 
   void reset() {
@@ -143,12 +144,6 @@ PoseSource poseSource = PoseSource::SENSORS;
 // Current step while mode == MOVE_AND_SCAN.
 MoveAndScanStep moveAndScanStep = MoveAndScanStep::TURN;
 
-// Wrap any angle into -pi..pi, so e.g. 190 deg becomes -170 deg.
-double normalizeAngle(double a)
-{
-  return std::atan2(std::sin(a), std::cos(a));
-}
-
 // Send a drive command: linear = forward m/s, angular = turn rad/s (+ = left).
 void setSpeed(double linear, double angular)
 {
@@ -159,20 +154,13 @@ void setSpeed(double linear, double angular)
   gazeboComms.setSpeed(linear, angular);
 }
 
-// Call with dataMutex held. It doesn't lock it itself: every caller runs
-// inside loop(), which already holds it, and locking a std::mutex twice from
-// the same thread deadlocks.
 double getCurrentYaw() {
   return poseSource == PoseSource::SENSORS ? correctedPose.yaw : worldPose.yaw;
 }
 
-// Robot position (model origin, metres) from the selected pose source.
-double getCurrentX() {
-  return poseSource == PoseSource::SENSORS ? correctedPose.position.x : worldPose.position.x;
-}
-
-double getCurrentY() {
-  return poseSource == PoseSource::SENSORS ? correctedPose.position.y : worldPose.position.y;
+// The selected pose source's pose (see getCurrentYaw for locking).
+Pose &getCurrentPose() {
+  return poseSource == PoseSource::SENSORS ? correctedPose : worldPose;
 }
 
 // Only publish when the pose has changed at least this much (0.5 degrees
@@ -215,7 +203,7 @@ bool poseChanged(const Pose &pose, const std::optional<Pose> &last)
 {
   if (!last.has_value())
     return true;   // nothing sent yet
-  double turned = std::fabs(normalizeAngle(pose.yaw - last->yaw));
+  double turned = std::fabs(Pose::normalizeAngle(pose.yaw - last->yaw));
   double moved = std::hypot(pose.position.x - last->position.x,
                             pose.position.y - last->position.y);
   return turned >= kYawPublishThreshold || moved >= kPositionPublishThreshold;
@@ -248,7 +236,7 @@ void odomCb(const gz::msgs::Odometry &msg)
   sensorPose.position.y = msg.pose().position().y();
   haveOdom = true;
 
-  correctedPose.yaw = normalizeAngle(sensorPose.yaw + mapToOdom.yaw);
+  correctedPose.yaw = Pose::normalizeAngle(sensorPose.yaw + mapToOdom.yaw);
   correctedPose.position.x =
       mapToOdom.position.x +
       cos(mapToOdom.yaw) * sensorPose.position.x -
@@ -440,7 +428,7 @@ bool cmdMoveAndScan(const Json::Value &request, std::string &message)
     message = "Busy: room scan in progress";
     return false;
   }
-  turnTargetYaw = normalizeAngle(angle.asDouble() * M_PI / 180.0);
+  turnTargetYaw = Pose::normalizeAngle(angle.asDouble() * M_PI / 180.0);
   moveAndScanStep = MoveAndScanStep::TURN;
   mode = Mode::MOVE_AND_SCAN;
   message = "Moving to " + radiansToDegreesString(turnTargetYaw) + " to scan";
@@ -548,8 +536,9 @@ void processLidarData(bool clearCoordinates = true) {
     map.clear();
   }
   Scan scan;
+  Pose &pose = getCurrentPose();
   std_msgs::msg::String logMsg;
-  double currentYaw = getCurrentYaw();
+  double currentYaw = pose.yaw;
   logMsg.data = "Current yaw in lidar calc: " + radiansToDegreesString(currentYaw) + " - World yaw: " + radiansToDegreesString(worldPose.yaw);
   ros2Comms.publish(logPublisherIndex, logMsg);
   double angle = msg.angle_min();
@@ -559,8 +548,8 @@ void processLidarData(bool clearCoordinates = true) {
                 ", increment: " + radiansToDegreesString(msg.angle_step());
   ros2Comms.publish(logPublisherIndex, logMsg);
   std::vector<Coordinate> newCoordinates;
-  double lx = getCurrentX() + LIDAR_OFFSET_X * std::cos(currentYaw);   // lidar position in the world
-  double ly = getCurrentY() + LIDAR_OFFSET_X * std::sin(currentYaw);
+  double lx = pose.position.x + LIDAR_OFFSET_X * std::cos(currentYaw);   // lidar position in the world
+  double ly = pose.position.y + LIDAR_OFFSET_X * std::sin(currentYaw);
   for (int i = 0; i < msg.ranges_size(); i++)
     {
         double distance = msg.ranges(i);
@@ -589,7 +578,15 @@ void processLidarData(bool clearCoordinates = true) {
         angle += angleIncrement;
     }
 
-  map.addScan(scan);
+  PoseCorrection poseCorrection = map.addScan(scan, pose);
+  if (poseCorrection.success) {
+    correctedPose = poseCorrection.correctedPose;
+    // mapToOdom takes the odometry pose onto the corrected one (it's what
+    // odomCb applies to sensorPose), so build it from sensorPose, not from
+    // deltaPose, which is only this scan's adjustment. The robot is still
+    // while scanning, so sensorPose is the odometry pose at scan time.
+    mapToOdom = Pose::transformBetween(sensorPose, poseCorrection.correctedPose);
+  }
   map.update();
 }
 
@@ -634,7 +631,7 @@ void scanRoomLoop() {
           publishLog("Turning to: " + radiansToDegreesString(turnTargetYaw) + " deg");
           break;
       case RoomScanMode::WAIT_FOR_TURN: {
-          double remaining = normalizeAngle(turnTargetYaw - getCurrentYaw());
+          double remaining = Pose::normalizeAngle(turnTargetYaw - getCurrentYaw());
           if (std::fabs(remaining) < 0.003) {        // within ~2 degrees: done
             setSpeed(0.0, 0.0);
             waitingForLidarData = true;
@@ -677,7 +674,7 @@ void moveAndScanLoop() {
 
     case MoveAndScanStep::WAIT_FOR_TURN: {
       // Same turn control as the room scan.
-      double remaining = normalizeAngle(turnTargetYaw - getCurrentYaw());
+      double remaining = Pose::normalizeAngle(turnTargetYaw - getCurrentYaw());
       if (std::fabs(remaining) < 0.01) {
         setSpeed(0.0, 0.0);
         waitingForLidarData = true;    // ask lidarCb for the next scan

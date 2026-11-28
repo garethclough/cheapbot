@@ -4,6 +4,9 @@
 #include "corner.hh"
 #include "room_metrics.hh"
 #include "scan.hh"
+#include "pose.hh"
+#include "scan_matcher.hh"
+
 
 #include <iostream>
 #include <vector>
@@ -11,6 +14,8 @@
 #include <random>
 #include <algorithm>
 #include <limits>
+
+ScanMatcher scanMatcher;
 
 struct Config {
     int iterations = 500;
@@ -22,8 +27,79 @@ struct Config {
 
 Config config;
 
-void Map::addScan(Scan scan) {
+void Map::clear() {
+    scans.clear();
+    scans.clear();
+    walls.clear();
+    corners.clear();
+    referencePoints.clear();
+    referenceWalls.clear();
+    room = RoomMetrics{};
+    hasReference = false;
+}
+
+void updateScanCoordinates(
+    Scan& scan,
+    const Pose& scanPose,
+    const Pose& updatedPose)
+{
+    double deltaYaw = updatedPose.yaw - scanPose.yaw;
+
+    double c = std::cos(deltaYaw);
+    double s = std::sin(deltaYaw);
+
+    for (auto& point : scan.worldPoints)
+    {
+        // Position relative to the original robot position
+        double dx = point.x - scanPose.position.x;
+        double dy = point.y - scanPose.position.y;
+
+        // Rotate and translate to the updated pose
+        double newX = updatedPose.position.x + c * dx - s * dy;
+        double newY = updatedPose.position.y + s * dx + c * dy;
+
+        point.x = newX;
+        point.y = newY;
+    }
+}
+
+PoseCorrection Map::addScan(Scan scan, const Pose& scanPose) {
+    ScanMatchResult result;
+    PoseCorrection poseCorrection;
+
+    poseCorrection.success = false;
+
+    if (!hasReference) {
+        addReferenceScan(scan);
+        scans.push_back(scan);
+        hasReference = true;
+        return poseCorrection;
+    }
+    result = scanMatcher.match(scan, scanPose, referenceWalls);
+    if (!result.success) {
+        scans.push_back(scan);
+        return poseCorrection;
+    }
+    Pose updatedPose = result.pose;   // a new object, separate from scanPose
+    updateScanCoordinates(scan, scanPose, updatedPose);
+    addReferenceScan(scan);
     scans.push_back(scan);
+
+    poseCorrection.correctedPose = updatedPose;
+    poseCorrection.deltaPose = Pose::transformBetween(scanPose, updatedPose);
+    poseCorrection.success = true;
+
+    return poseCorrection;
+}
+
+void Map::addReferenceScan(const Scan& scan)
+{
+    referencePoints.insert(
+        referencePoints.end(),
+        scan.worldPoints.begin(),
+        scan.worldPoints.end()
+    );
+    referenceWalls = detectWalls(referencePoints);
 }
 
 // Fit a line using Total Least Squares
@@ -179,7 +255,7 @@ void calculateEndpoints(
 }
 
 // Detect multiple walls
-std::vector<Wall> detectWalls(std::vector<Coordinate> &coordinates)
+std::vector<Wall> Map::detectWalls(std::vector<Coordinate> &coordinates)
 {
     std::vector<Coordinate> remaining = coordinates;
     std::vector<Wall> walls;
