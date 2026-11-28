@@ -121,7 +121,7 @@ LidarMessage latestLidarData;
 std::atomic<bool> running{true};
 
 RoomScan roomScan;
-// Sensor pose last sent on /robot/pose.
+// Corrected pose last sent on /robot/pose (odomCb checks for changes against it).
 std::optional<Pose> lastPublishedPose;
 
 float worldX = 0.0;
@@ -168,7 +168,7 @@ Pose &getCurrentPose() {
 // the same value 50 times a second.
 constexpr double kYawPublishThreshold = 0.5 * M_PI / 180.0;
 constexpr double kPositionPublishThreshold = 0.01;   // metres
-// World pose last sent on /robot/pose (the sensor one is lastPublishedPose).
+// World pose last sent on /robot/pose (the corrected one is lastPublishedPose).
 std::optional<Pose> lastPublishedWorldPose;
 
 // Send [sensor x, y, yaw, world x, y, yaw] on /robot/pose.
@@ -192,7 +192,9 @@ void publishPose()
     haveWorldPose ? worldPose.yaw : unknown,
   };
   ros2Comms.publish(posePublisherIndex, poseMsg);
-  lastPublishedPose = sensorPose;
+  // Store what odomCb compares against (the corrected pose), so a pose that
+  // hasn't changed isn't sent again.
+  lastPublishedPose = correctedPose;
   if (haveWorldPose)
     lastPublishedWorldPose = worldPose;
 }
