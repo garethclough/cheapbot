@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
     QRadioButton, QButtonGroup, QGridLayout
 )
 from PySide6.QtCore import QTimer, Qt, QPointF
-from PySide6.QtGui import QPixmap, QPainter, QColor, QPen
+from PySide6.QtGui import QPixmap, QPainter, QColor, QPen, QKeySequence, QShortcut
 from datetime import datetime
 
 import rclpy
@@ -170,6 +170,13 @@ class RobotGUI(QWidget):
         self.reset_button.clicked.connect(self.reset_robot)
 
         self.start_scan_button = QPushButton("Start Scan")
+
+        # Labels can only be selected one at a time, so this copies all the
+        # text on screen to the clipboard at once (also Ctrl+Shift+C).
+        self.copy_all_button = QPushButton("Copy all")
+        self.copy_all_button.setToolTip("Copy all the text on screen (Ctrl+Shift+C)")
+        self.copy_all_button.clicked.connect(self.copy_all)
+        QShortcut(QKeySequence("Ctrl+Shift+C"), self, activated=self.copy_all)
         self.start_scan_button.clicked.connect(self.start_scan)
 
         # Pose table: one row per source, columns x, y, yaw.
@@ -242,6 +249,7 @@ class RobotGUI(QWidget):
         button_row = QHBoxLayout()
         button_row.addWidget(self.reset_button)
         button_row.addWidget(self.start_scan_button)
+        button_row.addWidget(self.copy_all_button)
         layout.addLayout(button_row)
 
         source_row = QHBoxLayout()
@@ -534,6 +542,26 @@ class RobotGUI(QWidget):
 
     def start_scan(self):
         self.send_command({"cmd": "start_scan"}, "Start scan")
+
+    def copy_all(self):
+        """Copy everything shown in the window to the clipboard as text."""
+        source = "World sim" if self.sim_radio.isChecked() else "Sensors"
+        lines = [f"Robot controller - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+                 f"Using: {source}",
+                 "",
+                 f"{'':<10}{'x':>10}{'y':>10}{'yaw':>10}"]
+        for key, name in (("sensors", "Sensors"), ("corrected", "Corrected"),
+                          ("world", "World")):
+            values = [label.text() for label in self.pose_labels[key]]
+            lines.append(f"{name:<10}" + "".join(f"{v:>10}" for v in values))
+        lines += ["",
+                  self.map_info.text(),
+                  self.room_info.text(),
+                  "",
+                  "Messages:",
+                  self.messages.toPlainText()]
+        QApplication.clipboard().setText("\n".join(lines))
+        self.log("Copied all text to the clipboard")
 
     def reset_robot(self):
         self.clear_map()

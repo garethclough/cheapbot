@@ -23,6 +23,7 @@ struct Config {
     int minInliers = 8;
     double minWallLength = 0.30;     // metres
     int maxWalls = 20;
+    double maxGapBetweenWallPoints = 0.30; // metres
 };
 
 Config config;
@@ -76,6 +77,21 @@ PoseCorrection Map::addScan(Scan scan, const Pose& scanPose) {
         return poseCorrection;
     }
     result = scanMatcher.match(scan, scanPose, referencePoints, referenceWalls);
+    std::cout
+        << "Scan match: "
+        << (result.success ? "SUCCESS" : "FAILED")
+        << ", correspondences: " << result.correspondences
+        << ", RMS: " << result.rmsError
+        << " m, correction: "
+        << std::hypot(
+            result.pose.position.x - scanPose.position.x,
+            result.pose.position.y - scanPose.position.y)
+        << " m, yaw: "
+        << Pose::normalizeAngle(
+            result.pose.yaw - scanPose.yaw) * 180.0 / M_PI
+        << " deg"
+        << std::endl;
+
     if (!result.success) {
         scans.push_back(scan);
         return poseCorrection;
@@ -214,44 +230,87 @@ Wall detectLine(
     return best;
 }
 
-// Find endpoints of the fitted wall
-void calculateEndpoints(
-    Wall& wall,
+std::vector<Wall> splitWallIntoSegments(
+    const Wall& wall,
     const std::vector<Coordinate>& points)
 {
-    // Direction along the line
+    std::vector<Wall> segments;
+
+    if (points.empty())
+        return segments;
+
+    // Direction along the fitted wall.
     double dx = -wall.b;
     double dy = wall.a;
 
-    double minProjection =
-        std::numeric_limits<double>::max();
-
-    double maxProjection =
-        std::numeric_limits<double>::lowest();
+    // Sort points by their projection along the wall.
+    std::vector<std::pair<double, Coordinate>> projected;
 
     for (const auto& p : points) {
         double projection = p.x * dx + p.y * dy;
-
-        minProjection = std::min(
-            minProjection, projection
-        );
-
-        maxProjection = std::max(
-            maxProjection, projection
-        );
+        projected.push_back({projection, p});
     }
 
-    wall.start = {
-        dx * minProjection - wall.a * wall.c,
-        dy * minProjection - wall.b * wall.c
+    std::sort(
+        projected.begin(),
+        projected.end(),
+        [](const auto& a, const auto& b) {
+            return a.first < b.first;
+        });
+
+    // Split the points whenever there is a large gap.
+    size_t segmentStart = 0;
+
+    auto finishSegment = [&](size_t segmentEnd) {
+
+        size_t count = segmentEnd - segmentStart;
+
+        if (count < static_cast<size_t>(config.minInliers))
+            return;
+
+        double minProjection = projected[segmentStart].first;
+        double maxProjection = projected[segmentEnd - 1].first;
+
+        double length = maxProjection - minProjection;
+
+        if (length < config.minWallLength)
+            return;
+
+        Wall segment = wall;
+
+        segment.start = {
+            dx * minProjection - wall.a * wall.c,
+            dy * minProjection - wall.b * wall.c
+        };
+
+        segment.end = {
+            dx * maxProjection - wall.a * wall.c,
+            dy * maxProjection - wall.b * wall.c
+        };
+
+        segment.length = length;
+        segment.inliers = static_cast<int>(count);
+
+        segments.push_back(segment);
     };
 
-    wall.end = {
-        dx * maxProjection - wall.a * wall.c,
-        dy * maxProjection - wall.b * wall.c
-    };
+    for (size_t i = 1; i < projected.size(); ++i) {
 
-    wall.length = maxProjection - minProjection;
+        double gap =
+            projected[i].first - projected[i - 1].first;
+
+        if (gap > config.maxGapBetweenWallPoints) {
+
+            finishSegment(i);
+
+            segmentStart = i;
+        }
+    }
+
+    // Finish the final segment.
+    finishSegment(projected.size());
+
+    return segments;
 }
 
 // Detect multiple walls
@@ -260,6 +319,7 @@ std::vector<Wall> Map::detectWalls(std::vector<Coordinate> &coordinates)
     std::vector<Coordinate> remaining = coordinates;
     std::vector<Wall> walls;
 
+    // Mersenne Twister: this produces the same random numbers each time
     std::mt19937 rng(42);
 
     while (remaining.size() >=
@@ -304,10 +364,12 @@ std::vector<Wall> Map::detectWalls(std::vector<Coordinate> &coordinates)
         wall = fitLine(refined);
         wall.inliers = static_cast<int>(refined.size());
 
-        calculateEndpoints(wall, refined);
+        // One fitted line can contain several separate wall segments.
+        std::vector<Wall> segments =
+            splitWallIntoSegments(wall, refined);
 
-        if (wall.length >= config.minWallLength) {
-            walls.push_back(wall);
+        for (const auto& segment : segments) {
+            walls.push_back(segment);
         }
 
         // Remove points belonging to this wall
