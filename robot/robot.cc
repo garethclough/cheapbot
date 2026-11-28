@@ -45,6 +45,7 @@ Map map;
 int coordinatesPublisherIndex;
 int wallsPublisherIndex;
 int roomPublisherIndex;
+int roomsPublisherIndex;
 int logPublisherIndex;
 int posePublisherIndex = -1;
 
@@ -500,6 +501,8 @@ void setUpGuiCommunication()
   wallsPublisherIndex = ros2Comms.addPublisher<std_msgs::msg::Float64MultiArray>("/robot/walls");
   // Room size and corners: [area, perimeter, corner1 x, corner1 y, ...].
   roomPublisherIndex = ros2Comms.addPublisher<std_msgs::msg::Float64MultiArray>("/robot/room");
+  // Rooms and doorways as a JSON string (see Ros2Comms::publishMap).
+  roomsPublisherIndex = ros2Comms.addPublisher<std_msgs::msg::String>("/robot/rooms");
   posePublisherIndex = ros2Comms.addPublisher<std_msgs::msg::Float64MultiArray>(
       "/robot/pose", rclcpp::QoS(1).transient_local());
 
@@ -599,7 +602,7 @@ void processLidarData(bool clearCoordinates = true) {
 void publishCoordinates() {
   MapMessage mapMessage = map.getMessage();
   ros2Comms.publishMap(coordinatesPublisherIndex, wallsPublisherIndex,
-                       roomPublisherIndex, mapMessage);
+                       roomPublisherIndex, roomsPublisherIndex, mapMessage);
   std::cout << "Published coordinates" << std::endl;
 }
 

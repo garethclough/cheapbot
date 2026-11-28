@@ -1,6 +1,8 @@
 #include "ros2_comms.hh"
 #include <sensor_msgs/point_cloud2_iterator.hpp>
 #include <std_msgs/msg/float64_multi_array.hpp>
+#include <std_msgs/msg/string.hpp>
+#include <json/json.h>
 
 
 void Ros2Comms::init(std::string nodeName) {
@@ -69,7 +71,7 @@ void Ros2Comms::publish2DCoordinates(int publisherIndex, const std::vector<Coord
   publish(publisherIndex, cloud);
 }
 void Ros2Comms::publishMap(int coordinatesIndex, int wallsIndex, int roomIndex,
-                           const MapMessage &map) {
+                           int roomsIndex, const MapMessage &map) {
   publish2DCoordinates(coordinatesIndex, map.coordinates);
 
   std_msgs::msg::Float64MultiArray wallsMsg;
@@ -89,4 +91,43 @@ void Ros2Comms::publishMap(int coordinatesIndex, int wallsIndex, int roomIndex,
     roomMsg.data.push_back(corner.y);
   }
   publish(roomIndex, roomMsg);
+
+  // Rooms and doorways vary in number and have several fields each, so
+  // they go as one JSON string.
+  auto point = [](double x, double y) {
+    Json::Value p(Json::arrayValue);
+    p.append(x);
+    p.append(y);
+    return p;
+  };
+  Json::Value rooms(Json::arrayValue);
+  for (const Room &room : map.rooms) {
+    Json::Value r;
+    r["id"] = room.id;
+    r["closed"] = room.closed;
+    r["area"] = room.metrics.area;
+    r["perimeter"] = room.metrics.perimeter;
+    r["corners"] = Json::Value(Json::arrayValue);
+    for (const Corner &corner : room.corners)
+      r["corners"].append(point(corner.x, corner.y));
+    rooms.append(r);
+  }
+  Json::Value doorways(Json::arrayValue);
+  for (const Doorway &doorway : map.doorways) {
+    Json::Value d;
+    d["start"] = point(doorway.start.x, doorway.start.y);
+    d["end"] = point(doorway.end.x, doorway.end.y);
+    d["width"] = doorway.width;
+    d["roomA"] = doorway.roomA;
+    d["roomB"] = doorway.roomB;
+    doorways.append(d);
+  }
+  Json::Value all;
+  all["rooms"] = rooms;
+  all["doorways"] = doorways;
+  Json::StreamWriterBuilder writer;
+  writer["indentation"] = "";   // one line
+  std_msgs::msg::String roomsMsg;
+  roomsMsg.data = Json::writeString(writer, all);
+  publish(roomsIndex, roomsMsg);
 }

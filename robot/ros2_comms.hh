@@ -26,8 +26,13 @@ public:
     //    [start x, start y, end x, end y, ...] in metres
     //  - its room as a Float64MultiArray on roomIndex:
     //    [area, perimeter, corner1 x, corner1 y, corner2 x, corner2 y, ...]
+    //  - its rooms and doorways as a JSON string on roomsIndex:
+    //    {"rooms": [{"id", "closed", "area", "perimeter",
+    //                "corners": [[x, y], ...]}, ...],
+    //     "doorways": [{"start": [x, y], "end": [x, y], "width",
+    //                   "roomA", "roomB"}, ...]}
     void publishMap(int coordinatesIndex, int wallsIndex, int roomIndex,
-                    const MapMessage &map);
+                    int roomsIndex, const MapMessage &map);
 
     template <typename T>
     int addPublisher(std::string topicName,

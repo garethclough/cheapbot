@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
     QRadioButton, QButtonGroup, QGridLayout
 )
 from PySide6.QtCore import QTimer, Qt, QPointF
-from PySide6.QtGui import QPixmap, QPainter, QColor, QPen, QKeySequence, QShortcut
+from PySide6.QtGui import QPixmap, QPainter, QColor, QPen, QKeySequence, QShortcut, QPolygonF
 from datetime import datetime
 
 import rclpy
@@ -27,8 +27,10 @@ COMMAND_SERVICE = "/robot/command"
 COORDINATES_TOPIC = "/robot/coordinates"
 # Walls found by the robot: [start x, start y, end x, end y] per wall, metres.
 WALLS_TOPIC = "/robot/walls"
-# Room size and corners: [area, perimeter, corner1 x, corner1 y, ...].
-ROOM_TOPIC = "/robot/room"
+# Rooms and doorways found by the robot, as a JSON string:
+# {"rooms": [{"id", "closed", "area", "perimeter", "corners": [[x, y], ...]}],
+#  "doorways": [{"start": [x, y], "end": [x, y], "width", "roomA", "roomB"}]}
+ROOMS_TOPIC = "/robot/rooms"
 LOG_TOPIC = "/robot/log"
 POSE_TOPIC = "/robot/pose"
 # Where the robot's position/heading should come from:
@@ -40,6 +42,10 @@ MAP_SIZE = 400      # bitmap width and height in pixels
 MAP_MARGIN = 20     # empty border around the points, in pixels
 WALL_COLOUR = QColor(230, 120, 20)   # orange
 CORNER_COLOUR = QColor(150, 60, 190)  # purple
+DOORWAY_COLOUR = QColor(30, 170, 60)  # green
+# One colour per room, used for its shading and outline.
+ROOM_COLOURS = [QColor(150, 60, 190), QColor(31, 119, 180), QColor(200, 120, 20),
+                QColor(40, 150, 140), QColor(190, 50, 90)]
 
 # Colours for the two pose sources, used by the heading dial and the table.
 SENSORS_COLOUR = QColor(31, 119, 180)   # blue
@@ -140,13 +146,14 @@ class RobotGUI(QWidget):
         # the last draw.
         self.latest_cloud = None
         self.latest_walls = None
-        self.latest_room = None
+        self.latest_rooms = None
         # What's currently drawn, so each can be redrawn with the others.
         self.map_points = []   # [(x, y), ...]
         self.map_walls = []    # [((x1, y1), (x2, y2)), ...]
-        self.map_corners = []  # [(x, y), ...] in order round the room
-        self.room_sub = ros_node.create_subscription(
-            Float64MultiArray, ROOM_TOPIC, self.on_room, 10)
+        self.map_rooms = []    # [{"id", "closed", "area", "perimeter", "corners"}, ...]
+        self.map_doorways = [] # [{"start", "end", "width", "roomA", "roomB"}, ...]
+        self.rooms_sub = ros_node.create_subscription(
+            String, ROOMS_TOPIC, self.on_rooms, 10)
         self.walls_sub = ros_node.create_subscription(
             Float64MultiArray, WALLS_TOPIC, self.on_walls, 10)
         self.coordinates_sub = ros_node.create_subscription(
@@ -239,7 +246,7 @@ class RobotGUI(QWidget):
         self.map_label.setFixedSize(MAP_SIZE, MAP_SIZE)
         self.map_label.setAlignment(Qt.AlignCenter)
         self.map_info = QLabel(f"Waiting for {COORDINATES_TOPIC}...")
-        self.room_info = QLabel("Room: --")
+        self.room_info = QLabel("Rooms: --")
         self.draw_map([])
 
         self.messages = QTextEdit()
@@ -392,13 +399,16 @@ class RobotGUI(QWidget):
         self.latest_walls = [((d[i], d[i + 1]), (d[i + 2], d[i + 3]))
                              for i in range(0, len(d) - 3, 4)]
 
-    def on_room(self, msg):
-        # Runs inside spin_once. [area, perimeter, x1, y1, x2, y2, ...].
-        d = msg.data
-        if len(d) < 2:
+    def on_rooms(self, msg):
+        # Runs inside spin_once. Keep the newest; drawn with the points below.
+        try:
+            data = json.loads(msg.data)
+        except json.JSONDecodeError:
             return
-        corners = [(d[i], d[i + 1]) for i in range(2, len(d) - 1, 2)]
-        self.latest_room = (d[0], d[1], corners)
+        rooms = data.get("rooms", [])
+        for room in rooms:
+            room["corners"] = [tuple(c) for c in room.get("corners", [])]
+        self.latest_rooms = (rooms, data.get("doorways", []))
 
     def on_coordinates(self, msg):
         # Runs inside spin_once. Just keep the newest message; drawing happens
@@ -407,7 +417,7 @@ class RobotGUI(QWidget):
 
     def check_for_new_coordinates(self):
         if (self.latest_cloud is None and self.latest_walls is None
-                and self.latest_room is None):
+                and self.latest_rooms is None):
             return
         if self.latest_cloud is not None:
             xy = point_cloud2.read_points_numpy(self.latest_cloud, field_names=("x", "y"))
@@ -416,24 +426,60 @@ class RobotGUI(QWidget):
         if self.latest_walls is not None:
             self.map_walls = self.latest_walls
             self.latest_walls = None
-        if self.latest_room is not None:
-            area, perimeter, self.map_corners = self.latest_room
-            self.latest_room = None
-            if len(self.map_corners) >= 3:
-                self.room_info.setText(
-                    f"Room: {describe_dimensions(self.map_corners)}, "
-                    f"area {area:.2f} m², perimeter {perimeter:.2f} m, "
-                    f"{len(self.map_corners)} corners")
-            else:
-                self.room_info.setText(
-                    f"Room: not enough corners yet ({len(self.map_corners)} found)")
-        self.draw_map(self.map_points, self.map_walls, self.map_corners)
+        if self.latest_rooms is not None:
+            self.map_rooms, self.map_doorways = self.latest_rooms
+            self.latest_rooms = None
+            self.room_info.setText(self.describe_rooms())
+        self.draw_map(self.map_points, self.map_walls, self.map_rooms, self.map_doorways)
 
         timestamp = datetime.now().strftime("%H:%M:%S")
         self.map_info.setText(f"{len(self.map_points)} points, "
                               f"{len(self.map_walls)} walls, updated {timestamp}")
 
-    def draw_map(self, points, walls=(), corners=()):
+    @staticmethod
+    def draw_side_lengths(painter, corners, to_pixel, colour):
+        """Write each side's length at its middle, just inside the room."""
+        # Which way round the corners go decides which side of each wall is
+        # inside: anticlockwise (positive area) = inside is on the left.
+        signed_area = sum(corners[i][0] * corners[(i + 1) % len(corners)][1]
+                          - corners[(i + 1) % len(corners)][0] * corners[i][1]
+                          for i in range(len(corners)))
+        inside = 1.0 if signed_area > 0 else -1.0
+        metrics = painter.fontMetrics()
+        painter.setPen(QPen(colour, 1))
+        for i, side in enumerate(side_lengths(corners)):
+            (x1, y1), (x2, y2) = corners[i], corners[(i + 1) % len(corners)]
+            if side < 1e-9:
+                continue
+            # Unit vector at right angles to the wall, pointing into the room
+            # (world coordinates; y is flipped below for pixels).
+            nx = -(y2 - y1) / side * inside
+            ny = (x2 - x1) / side * inside
+            text = f"{side:.2f} m"
+            w, h = metrics.horizontalAdvance(text), metrics.ascent()
+            # Far enough in that the whole text clears the wall: half the
+            # text's width/height in the direction we move, plus a gap.
+            gap = 6 + abs(nx) * w / 2 + abs(ny) * h / 2
+            middle = to_pixel((x1 + x2) / 2, (y1 + y2) / 2)
+            centre = middle + QPointF(nx, -ny) * gap
+            painter.drawText(centre + QPointF(-w / 2, h / 2 - 1), text)
+
+    def describe_rooms(self):
+        """One line per room and per doorway, for the text under the map."""
+        if not self.map_rooms:
+            return "Rooms: none found yet"
+        lines = []
+        for room in self.map_rooms:
+            status = "closed" if room["closed"] else "not closed (some sides not seen)"
+            lines.append(f"Room {room['id']}: {describe_dimensions(room['corners'])}, "
+                         f"area {room['area']:.2f} m², "
+                         f"perimeter {room['perimeter']:.2f} m, {status}")
+        for door in self.map_doorways:
+            lines.append(f"Doorway {door['width']:.2f} m wide, joins room "
+                         f"{door['roomA']} and room {door['roomB']}")
+        return "\n".join(lines)
+
+    def draw_map(self, points, walls=(), rooms=(), doorways=()):
         pixmap = QPixmap(MAP_SIZE, MAP_SIZE)
         pixmap.fill(QColor("white"))
         painter = QPainter(pixmap)
@@ -442,8 +488,11 @@ class RobotGUI(QWidget):
         # Fit everything in view: all the points, plus the origin (0, 0) so
         # you can see where the robot started relative to the walls.
         wall_ends = [end for wall in walls for end in wall]
-        xs = [x for x, _ in points] + [x for x, _ in wall_ends] + [x for x, _ in corners] + [0.0]
-        ys = [y for _, y in points] + [y for _, y in wall_ends] + [y for _, y in corners] + [0.0]
+        room_corners = [c for room in rooms for c in room["corners"]]
+        door_ends = [tuple(d[k]) for d in doorways for k in ("start", "end")]
+        extra = wall_ends + room_corners + door_ends
+        xs = [x for x, _ in points] + [x for x, _ in extra] + [0.0]
+        ys = [y for _, y in points] + [y for _, y in extra] + [0.0]
         min_x, max_x = min(xs), max(xs)
         min_y, max_y = min(ys), max(ys)
         span = max(max_x - min_x, max_y - min_y, 1.0)   # metres; never 0
@@ -457,6 +506,17 @@ class RobotGUI(QWidget):
             py = MAP_SIZE / 2 - (y - centre_y) * scale
             return QPointF(px, py)
 
+        # Rooms: light shading underneath everything else.
+        for index, room in enumerate(rooms):
+            if len(room["corners"]) < 3:
+                continue
+            fill = QColor(ROOM_COLOURS[index % len(ROOM_COLOURS)])
+            fill.setAlpha(35)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(fill)
+            painter.drawPolygon(QPolygonF([to_pixel(x, y) for x, y in room["corners"]]))
+        painter.setBrush(Qt.NoBrush)
+
         # Points: small black dots.
         painter.setPen(QPen(QColor("black"), 2))
         for x, y in points:
@@ -467,41 +527,33 @@ class RobotGUI(QWidget):
         for (x1, y1), (x2, y2) in walls:
             painter.drawLine(to_pixel(x1, y1), to_pixel(x2, y2))
 
-        # Corners: purple dots, numbered in the order round the room.
-        painter.setPen(QPen(CORNER_COLOUR, 1))
-        painter.setBrush(CORNER_COLOUR)
-        for number, (x, y) in enumerate(corners, start=1):
-            centre = to_pixel(x, y)
-            painter.drawEllipse(centre, 5, 5)
-            painter.drawText(centre + QPointF(7, -7), str(number))
-        painter.setBrush(Qt.NoBrush)
+        # Rooms: outline (solid if closed, dashed if some sides weren't seen),
+        # corners, side lengths and a name label, each in the room's colour.
+        for index, room in enumerate(rooms):
+            corners = room["corners"]
+            if len(corners) < 3:
+                continue
+            colour = ROOM_COLOURS[index % len(ROOM_COLOURS)]
+            style = Qt.SolidLine if room["closed"] else Qt.DashLine
+            painter.setPen(QPen(colour, 2, style))
+            painter.drawPolygon(QPolygonF([to_pixel(x, y) for x, y in corners]))
+            painter.setBrush(colour)
+            for x, y in corners:
+                painter.drawEllipse(to_pixel(x, y), 4, 4)
+            painter.setBrush(Qt.NoBrush)
+            self.draw_side_lengths(painter, corners, to_pixel, colour)
+            # Name just below the middle, clear of the origin cross.
+            middle = to_pixel(sum(x for x, _ in corners) / len(corners),
+                              sum(y for _, y in corners) / len(corners))
+            name = f"Room {room['id']}"
+            width = painter.fontMetrics().horizontalAdvance(name)
+            painter.setPen(QPen(colour, 1))
+            painter.drawText(middle + QPointF(-width / 2, 22), name)
 
-        # Side lengths: written at the middle of each side, just inside the room.
-        if len(corners) >= 3:
-            # Which way round the corners go decides which side of each wall is
-            # inside: anticlockwise (positive area) = inside is on the left.
-            signed_area = sum(corners[i][0] * corners[(i + 1) % len(corners)][1]
-                              - corners[(i + 1) % len(corners)][0] * corners[i][1]
-                              for i in range(len(corners)))
-            inside = 1.0 if signed_area > 0 else -1.0
-            metrics = painter.fontMetrics()
-            painter.setPen(QPen(CORNER_COLOUR, 1))
-            for i, side in enumerate(side_lengths(corners)):
-                (x1, y1), (x2, y2) = corners[i], corners[(i + 1) % len(corners)]
-                if side < 1e-9:
-                    continue
-                # Unit vector at right angles to the wall, pointing into the room
-                # (world coordinates; y is flipped below for pixels).
-                nx = -(y2 - y1) / side * inside
-                ny = (x2 - x1) / side * inside
-                text = f"{side:.2f} m"
-                w, h = metrics.horizontalAdvance(text), metrics.ascent()
-                # Far enough in that the whole text clears the wall: half the
-                # text's width/height in the direction we move, plus a gap.
-                gap = 6 + abs(nx) * w / 2 + abs(ny) * h / 2
-                middle = to_pixel((x1 + x2) / 2, (y1 + y2) / 2)
-                centre = middle + QPointF(nx, -ny) * gap
-                painter.drawText(centre + QPointF(-w / 2, h / 2 - 1), text)
+        # Doorways: thick green lines across the opening.
+        painter.setPen(QPen(DOORWAY_COLOUR, 5, Qt.SolidLine, Qt.FlatCap))
+        for door in doorways:
+            painter.drawLine(to_pixel(*door["start"]), to_pixel(*door["end"]))
 
         # Origin: red cross.
         origin = to_pixel(0.0, 0.0)
@@ -525,11 +577,12 @@ class RobotGUI(QWidget):
         # points back, then draw an empty map.
         self.latest_cloud = None
         self.latest_walls = None
-        self.latest_room = None
+        self.latest_rooms = None
         self.map_points = []
         self.map_walls = []
-        self.map_corners = []
-        self.room_info.setText("Room: --")
+        self.map_rooms = []
+        self.map_doorways = []
+        self.room_info.setText("Rooms: --")
         self.draw_map([])
         self.map_info.setText(f"Map cleared, waiting for {COORDINATES_TOPIC}...")
 

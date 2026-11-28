@@ -25,6 +25,9 @@ private:
     std::vector<Wall> walls;
     std::vector<Corner> corners;
     std::vector<Scan> scans;
+    // Where the robot was when each scan was taken; the first one seeds
+    // the first room.
+    std::vector<Coordinate> scanOrigins;
     std::vector<Room> rooms;
     std::vector<Doorway> doorways;
     RoomMetrics room;
@@ -37,6 +40,9 @@ private:
 
     std::vector<Wall> detectWalls(std::vector<Coordinate> &coordinates);
     std::vector<Doorway> detectDoorways(const std::vector<WallGroup>& structuralCandidates);
+    // Build rooms from the structural walls; also fills in each doorway's
+    // roomA/roomB.
+    std::vector<Room> detectRooms(const std::vector<WallGroup>& structuralCandidates);
 
 };
 

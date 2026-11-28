@@ -38,6 +38,7 @@ void Map::clear() {
     corners.clear();
     rooms.clear();
     doorways.clear();
+    scanOrigins.clear();
     referencePoints.clear();
     referenceWalls.clear();
     room = RoomMetrics{};
@@ -70,6 +71,7 @@ void updateScanCoordinates(
 }
 
 PoseCorrection Map::addScan(Scan scan, const Pose& scanPose, bool skipMatching) {
+    scanOrigins.push_back(scanPose.position);
     ScanMatchResult result;
     PoseCorrection poseCorrection;
 
@@ -1112,6 +1114,347 @@ std::vector<Doorway> Map::detectDoorways(const std::vector<WallGroup>& structura
     return detectedDoorways;
 }
 
+// ------------------------------------------------------------------ rooms
+//
+// A room is built as the area enclosed by the structural wall lines around a
+// starting point: start with a big square and, for every wall line, cut away
+// the side that doesn't contain the point. What's left is the room's outline,
+// with corners where the wall lines cross, even where furniture hides the
+// actual corner. This assumes rooms are convex (no L-shapes).
+
+namespace {
+
+// A structural wall as an infinite line: n.p = offset, n = unit normal.
+struct WallLine
+{
+    double nx = 0.0;
+    double ny = 0.0;
+    double offset = 0.0;
+    double minProjection = 0.0;   // extent of the seen segments along the line
+    double maxProjection = 0.0;
+    const WallGroup* group = nullptr;
+};
+
+WallLine toWallLine(const WallGroup& group)
+{
+    WallLine line;
+    line.group = &group;
+    line.nx = -std::sin(group.angle);
+    line.ny = std::cos(group.angle);
+
+    // Average the segment midpoints' offsets: more accurate than one end.
+    double offsetSum = 0.0;
+    line.minProjection = std::numeric_limits<double>::max();
+    line.maxProjection = std::numeric_limits<double>::lowest();
+    const double ux = std::cos(group.angle);
+    const double uy = std::sin(group.angle);
+
+    for (const Wall& segment : group.segments)
+    {
+        offsetSum += line.nx * (segment.start.x + segment.end.x) * 0.5
+                   + line.ny * (segment.start.y + segment.end.y) * 0.5;
+        for (const Coordinate& p : {segment.start, segment.end})
+        {
+            const double projection = ux * p.x + uy * p.y;
+            line.minProjection = std::min(line.minProjection, projection);
+            line.maxProjection = std::max(line.maxProjection, projection);
+        }
+    }
+    line.offset = offsetSum / group.segments.size();
+    return line;
+}
+
+// Signed distance from p to the line (positive on the normal's side).
+double signedDistance(const WallLine& line, const Coordinate& p)
+{
+    return line.nx * p.x + line.ny * p.y - line.offset;
+}
+
+// Remove lines that are really furniture standing in front of a wall: a line
+// parallel to another, less than 1 m from it, along the same stretch, and
+// closer to where the robot scanned from. The wall behind it is kept.
+std::vector<WallLine> removeFurnitureFaces(
+    const std::vector<WallLine>& lines,
+    const Coordinate& origin)
+{
+    constexpr double PARALLEL_TOLERANCE = 5.0 * M_PI / 180.0;
+    constexpr double MAX_FURNITURE_DEPTH = 1.0;   // metres in front of the wall
+    constexpr double MIN_OVERLAP = 0.3;           // metres along the wall
+
+    std::vector<WallLine> kept;
+
+    for (const WallLine& line : lines)
+    {
+        bool isFurniture = false;
+
+        for (const WallLine& other : lines)
+        {
+            if (&other == &line)
+                continue;
+
+            double angleDifference =
+                std::abs(line.group->angle - other.group->angle);
+            angleDifference = std::min(angleDifference, M_PI - angleDifference);
+            if (angleDifference > PARALLEL_TOLERANCE)
+                continue;
+
+            // Compare along this line's normal; the other line may point
+            // the opposite way, so use distances from the origin instead.
+            const double lineDistance = std::abs(signedDistance(line, origin));
+            const double otherDistance = std::abs(signedDistance(other, origin));
+            const double separation = otherDistance - lineDistance;
+            if (separation <= 0.0 || separation > MAX_FURNITURE_DEPTH)
+                continue;   // the other line isn't just behind this one
+
+            // Both must be on the same side of the origin.
+            if (signedDistance(line, origin) * signedDistance(other, origin) < 0.0)
+                continue;
+
+            const double overlap =
+                std::min(line.maxProjection, other.maxProjection) -
+                std::max(line.minProjection, other.minProjection);
+            if (overlap < MIN_OVERLAP)
+                continue;
+
+            isFurniture = true;
+            break;
+        }
+
+        if (!isFurniture)
+            kept.push_back(line);
+    }
+
+    return kept;
+}
+
+// Keep the part of a convex polygon on the seed's side of the line
+// (Sutherland-Hodgman clipping against one half-plane).
+std::vector<Corner> clipPolygon(
+    const std::vector<Corner>& polygon,
+    const WallLine& line,
+    double keepSign)
+{
+    std::vector<Corner> result;
+    const std::size_t n = polygon.size();
+
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        const Corner& a = polygon[i];
+        const Corner& b = polygon[(i + 1) % n];
+        const double da = keepSign * (line.nx * a.x + line.ny * a.y - line.offset);
+        const double db = keepSign * (line.nx * b.x + line.ny * b.y - line.offset);
+
+        if (da >= 0.0)
+            result.push_back(a);
+
+        if ((da >= 0.0) != (db >= 0.0))
+        {
+            const double t = da / (da - db);
+            Corner crossing;
+            crossing.x = a.x + t * (b.x - a.x);
+            crossing.y = a.y + t * (b.y - a.y);
+            result.push_back(crossing);
+        }
+    }
+
+    return result;
+}
+
+bool insideConvexPolygon(const std::vector<Corner>& polygon, const Coordinate& p)
+{
+    if (polygon.size() < 3)
+        return false;
+
+    double sign = 0.0;
+    for (std::size_t i = 0; i < polygon.size(); ++i)
+    {
+        const Corner& a = polygon[i];
+        const Corner& b = polygon[(i + 1) % polygon.size()];
+        const double cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+        if (std::abs(cross) < 1e-9)
+            continue;
+        if (sign == 0.0)
+            sign = cross;
+        else if (cross * sign < 0.0)
+            return false;
+    }
+    return true;
+}
+
+// A wall object for one side of a room, from corner a to corner b.
+Wall roomSide(const Corner& a, const Corner& b)
+{
+    Wall side;
+    side.start = {a.x, a.y};
+    side.end = {b.x, b.y};
+    side.length = std::hypot(b.x - a.x, b.y - a.y);
+    if (side.length > 1e-9)
+    {
+        side.a = -(b.y - a.y) / side.length;
+        side.b = (b.x - a.x) / side.length;
+        side.c = -(side.a * a.x + side.b * a.y);
+    }
+    return side;
+}
+
+// True if some wall segment actually seen lies along this side of the room
+// (same line, overlapping it by at least 0.3 m).
+bool sideWasSeen(const Wall& side, const std::vector<WallLine>& lines)
+{
+    constexpr double LINE_TOLERANCE = 0.15;   // metres off the side's line
+    constexpr double MIN_OVERLAP = 0.3;       // metres along the side
+
+    const double ux = (side.end.x - side.start.x) / side.length;
+    const double uy = (side.end.y - side.start.y) / side.length;
+    const double sideStart = ux * side.start.x + uy * side.start.y;
+    const double sideEnd = ux * side.end.x + uy * side.end.y;
+
+    for (const WallLine& line : lines)
+    {
+        for (const Wall& segment : line.group->segments)
+        {
+            const double d1 = std::abs(side.a * segment.start.x + side.b * segment.start.y + side.c);
+            const double d2 = std::abs(side.a * segment.end.x + side.b * segment.end.y + side.c);
+            if (d1 > LINE_TOLERANCE || d2 > LINE_TOLERANCE)
+                continue;
+
+            const double p1 = ux * segment.start.x + uy * segment.start.y;
+            const double p2 = ux * segment.end.x + uy * segment.end.y;
+            const double overlap =
+                std::min(std::max(p1, p2), std::max(sideStart, sideEnd)) -
+                std::max(std::min(p1, p2), std::min(sideStart, sideEnd));
+            if (overlap >= MIN_OVERLAP)
+                return true;
+        }
+    }
+    return false;
+}
+
+// The room around `seed`: the area on the seed's side of every wall line.
+// Returns false if it isn't enclosed (some side has no wall line).
+bool buildRoomAround(
+    const Coordinate& seed,
+    const std::vector<WallLine>& lines,
+    Room& room)
+{
+    constexpr double BIG = 100.0;   // metres: the starting square's half-size
+    constexpr double MIN_SEED_DISTANCE = 0.05;
+
+    std::vector<Corner> polygon(4);
+    polygon[0].x = seed.x - BIG; polygon[0].y = seed.y - BIG;
+    polygon[1].x = seed.x + BIG; polygon[1].y = seed.y - BIG;
+    polygon[2].x = seed.x + BIG; polygon[2].y = seed.y + BIG;
+    polygon[3].x = seed.x - BIG; polygon[3].y = seed.y + BIG;
+
+    for (const WallLine& line : lines)
+    {
+        const double d = signedDistance(line, seed);
+        if (std::abs(d) < MIN_SEED_DISTANCE)
+            continue;   // seed is on this line: can't tell which side to keep
+        polygon = clipPolygon(polygon, line, d > 0.0 ? 1.0 : -1.0);
+        if (polygon.size() < 3)
+            return false;
+    }
+
+    // Drop corners that are (almost) on top of the previous one.
+    std::vector<Corner> corners;
+    for (const Corner& c : polygon)
+    {
+        if (!corners.empty() &&
+            std::hypot(c.x - corners.back().x, c.y - corners.back().y) < 0.01)
+            continue;
+        corners.push_back(c);
+    }
+    if (corners.size() > 1 &&
+        std::hypot(corners.front().x - corners.back().x,
+                   corners.front().y - corners.back().y) < 0.01)
+        corners.pop_back();
+    if (corners.size() < 3)
+        return false;
+
+    // Still touching the starting square means a side with no wall at all.
+    for (const Corner& c : corners)
+    {
+        if (std::abs(c.x - seed.x) > BIG - 1.0 || std::abs(c.y - seed.y) > BIG - 1.0)
+            return false;
+    }
+
+    room.corners = corners;
+    room.walls.clear();
+    room.closed = true;
+    for (std::size_t i = 0; i < corners.size(); ++i)
+    {
+        Wall side = roomSide(corners[i], corners[(i + 1) % corners.size()]);
+        if (!sideWasSeen(side, lines))
+            room.closed = false;   // this side only comes from extending other walls
+        room.walls.push_back(side);
+    }
+    room.metrics = calculateRoomSize(corners);
+    return true;
+}
+
+int roomContaining(const std::vector<Room>& rooms, const Coordinate& p)
+{
+    for (std::size_t i = 0; i < rooms.size(); ++i)
+    {
+        if (insideConvexPolygon(rooms[i].corners, p))
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
+}  // namespace
+
+std::vector<Room> Map::detectRooms(const std::vector<WallGroup>& structuralCandidates)
+{
+    std::vector<Room> found;
+
+    // The first room is the one the robot scanned from.
+    Coordinate origin{0.0, 0.0};
+    if (!scanOrigins.empty())
+        origin = scanOrigins.front();
+
+    std::vector<WallLine> lines;
+    for (const WallGroup& group : structuralCandidates)
+        lines.push_back(toWallLine(group));
+    lines = removeFurnitureFaces(lines, origin);
+
+    auto addRoomAround = [&](const Coordinate& seed) -> int {
+        int existing = roomContaining(found, seed);
+        if (existing >= 0)
+            return existing;
+        Room room;
+        if (!buildRoomAround(seed, lines, room))
+            return -1;
+        room.id = static_cast<int>(found.size());
+        found.push_back(room);
+        return room.id;
+    };
+
+    addRoomAround(origin);
+
+    // Each doorway leads from one room to another: look just past it on
+    // both sides, and record which rooms it joins.
+    constexpr double STEP_THROUGH = 0.6;   // metres either side of the doorway
+    for (Doorway& doorway : doorways)
+    {
+        const double dx = doorway.end.x - doorway.start.x;
+        const double dy = doorway.end.y - doorway.start.y;
+        const double length = std::hypot(dx, dy);
+        if (length < 1e-9)
+            continue;
+        const double nx = -dy / length;
+        const double ny = dx / length;
+        const Coordinate middle{(doorway.start.x + doorway.end.x) * 0.5,
+                                (doorway.start.y + doorway.end.y) * 0.5};
+
+        doorway.roomA = addRoomAround({middle.x + nx * STEP_THROUGH, middle.y + ny * STEP_THROUGH});
+        doorway.roomB = addRoomAround({middle.x - nx * STEP_THROUGH, middle.y - ny * STEP_THROUGH});
+    }
+
+    return found;
+}
+
 void Map::update()
 {
     std::vector<Coordinate> coordinates;
@@ -1328,6 +1671,27 @@ void Map::update()
             << " m\n";
     }
 
+
+    rooms = detectRooms(structuralCandidates);
+
+    std::cout << "\nDetected rooms:\n";
+
+    for (const Room& r : rooms)
+    {
+        std::cout << "Room " << r.id
+                  << ": " << r.corners.size() << " corners"
+                  << ", area = " << r.metrics.area << " m2"
+                  << ", perimeter = " << r.metrics.perimeter << " m"
+                  << (r.closed ? ", closed" : ", not closed (some sides not seen)")
+                  << '\n';
+
+        for (const Corner& c : r.corners)
+            std::cout << "  corner (" << c.x << ", " << c.y << ")\n";
+    }
+
+    for (const Doorway& d : doorways)
+        std::cout << "Doorway joins room " << d.roomA
+                  << " and room " << d.roomB << '\n';
 
     // Detect corners using all linear features for now.
     corners = detectCorners(walls);
