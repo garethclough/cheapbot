@@ -17,6 +17,23 @@ constexpr double MAX_ROTATION_CORRECTION = 0.20;
 
 constexpr double WALL_POINT_EXCLUSION_DISTANCE = 0.05;
 
+// Odometry prior: a pull back towards the predicted (dead-reckoned) pose,
+// added to the normal equations as if it were a few extra measurements.
+// Where the scan pins the pose down (two walls at right angles, say) the
+// hundreds of point matches outweigh it easily. Where it doesn't (only one
+// wall in view, so the robot could slide along it), the prior stops the
+// match drifting off in that direction. Units as the point weights: about
+// as strong as 10 wall points for position, and a few for heading.
+constexpr double PRIOR_POSITION_WEIGHT = 30.0;
+constexpr double PRIOR_YAW_WEIGHT = 300.0;
+
+// A match only counts as good if it fits tightly and enough of the scan
+// lines up with the map (a scan of mostly new, unmapped space can't be
+// trusted to fix the pose).
+constexpr double MAX_GOOD_RMS = 0.06;            // metres
+constexpr double MIN_MATCHED_FRACTION = 0.25;    // of the scan's points (a 90 degree
+                                                 // turn leaves under half overlapping)
+
 // Solve a 3x3 linear system using Gaussian elimination.
 bool solve3x3(
     double A[3][3],
@@ -415,6 +432,18 @@ ScanMatchResult ScanMatcher::match(
         if (correspondences < MIN_CORRESPONDENCES)
             return result;
 
+        // The odometry prior: residual = estimate - predicted, Jacobian = identity.
+        const double priorWeights[3] = {
+            PRIOR_POSITION_WEIGHT, PRIOR_POSITION_WEIGHT, PRIOR_YAW_WEIGHT};
+        const double priorResiduals[3] = {
+            estimate.position.x - predictedPose.position.x,
+            estimate.position.y - predictedPose.position.y,
+            Pose::normalizeAngle(estimate.yaw - predictedPose.yaw)};
+        for (int i = 0; i < 3; ++i) {
+            H[i][i] += priorWeights[i];
+            g[i] += priorWeights[i] * priorResiduals[i];
+        }
+
         // Solve H * delta = -g.
         double minusG[3] = {
             -g[0], -g[1], -g[2]
@@ -506,7 +535,10 @@ ScanMatchResult ScanMatcher::match(
         std::sqrt(squaredError / correspondences);
 
     result.pose = estimate;
-    result.success = result.rmsError < 0.15;
+    double matchedFraction =
+        static_cast<double>(correspondences) / scan.worldPoints.size();
+    result.success = result.rmsError < MAX_GOOD_RMS &&
+                     matchedFraction >= MIN_MATCHED_FRACTION;
 
     return result;
 }

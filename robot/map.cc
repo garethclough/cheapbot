@@ -111,6 +111,10 @@ PoseCorrection Map::addScan(Scan scan, const Pose& scanPose, bool skipMatching) 
         << std::endl;
 
     if (!result.success) {
+        // No trustworthy match (mostly new ground, say): keep the scan where
+        // dead reckoning put it, so the next scan has something to match
+        // against. The gyro keeps that pose good enough for this.
+        addReferenceScan(scan);
         scans.push_back(scan);
         return poseCorrection;
     }

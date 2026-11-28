@@ -41,9 +41,9 @@ void resetMode();
 bool planNextRoom(std::string &message);
 std::string radiansToDegreesString(double radians);
 
-// Lidar position ahead of the robot's centre (robot.sdf: chassis at x=0.25
-// in the model, lidar_frame at x=0.4 on the chassis).
-const double LIDAR_OFFSET_X = 0.65;
+// Lidar position ahead of the robot's centre (robot.sdf: chassis at x=0.125
+// in the model, lidar_frame at x=0.2 on the chassis).
+const double LIDAR_OFFSET_X = 0.325;
 Ros2Comms ros2Comms;
 GazeboComms gazeboComms;
 Map map;
@@ -150,8 +150,16 @@ std::optional<Pose> lastPublishedPose;
 float worldX = 0.0;
 float worldY = 0.0;
 
+// Dead-reckoned pose: distance from the wheels, heading from the gyro.
 Pose sensorPose;
 bool haveOdom = false;
+// The last raw /odom pose, to work out how far the wheels moved since.
+Pose lastWheelOdom;
+bool haveWheelOdom = false;
+// Gyro turn (radians) since odomCb last used it, and when it was last read.
+double gyroTurnSinceOdom = 0.0;
+double lastImuTime = -1.0;
+bool haveImu = false;
 // The robot's true pose from Gazebo ("world sim" values), set by worldPoseCb.
 Pose worldPose;
 Pose correctedPose;
@@ -251,14 +259,37 @@ double quatToYaw(const gz::msgs::Quaternion &q)
                     1.0 - 2.0 * (q.y() * q.y() + q.z() * q.z()));
 }
 
+// Wheel odometry tells us well how far the robot has gone, but its heading
+// drifts a few degrees on every turn (the wheels slip a little), and over a
+// few metres a small heading error becomes a big sideways error. So take only
+// the distance from it, and the heading from the gyro (imuCb), the way real
+// robots do. Without an IMU the wheels' own heading is used.
 void odomCb(const gz::msgs::Odometry &msg)
 {
-  // Heading from the orientation quaternion (rotation about z).
-  const auto &q = msg.pose().orientation();
   std::lock_guard<std::mutex> lock(dataMutex);
-  sensorPose.yaw = quatToYaw(q);
-  sensorPose.position.x = msg.pose().position().x();
-  sensorPose.position.y = msg.pose().position().y();
+  Pose wheel;
+  wheel.yaw = quatToYaw(msg.pose().orientation());
+  wheel.position.x = msg.pose().position().x();
+  wheel.position.y = msg.pose().position().y();
+
+  if (haveWheelOdom) {
+    // Distance driven since the last message (negative when reversing),
+    // measured along the wheels' heading halfway through the step.
+    double wheelTurn = Pose::normalizeAngle(wheel.yaw - lastWheelOdom.yaw);
+    double wheelMid = lastWheelOdom.yaw + wheelTurn / 2;
+    double dx = wheel.position.x - lastWheelOdom.position.x;
+    double dy = wheel.position.y - lastWheelOdom.position.y;
+    double forward = dx * std::cos(wheelMid) + dy * std::sin(wheelMid);
+
+    double turn = haveImu ? gyroTurnSinceOdom : wheelTurn;
+    gyroTurnSinceOdom = 0.0;
+    double mid = sensorPose.yaw + turn / 2;
+    sensorPose.position.x += forward * std::cos(mid);
+    sensorPose.position.y += forward * std::sin(mid);
+    sensorPose.yaw = Pose::normalizeAngle(sensorPose.yaw + turn);
+  }
+  lastWheelOdom = wheel;
+  haveWheelOdom = true;
   haveOdom = true;
 
   correctedPose.yaw = Pose::normalizeAngle(sensorPose.yaw + mapToOdom.yaw);
@@ -300,10 +331,18 @@ void worldPoseCb(const gz::msgs::Pose_V &msg)
   }
 }
 
+// Add up how far the gyro says the robot has turned; odomCb uses it.
 void imuCb(const gz::msgs::IMU &_msg)
 {
-  return;
-    const auto &orientation = _msg.orientation();
+  std::lock_guard<std::mutex> lock(dataMutex);
+  double time = _msg.header().stamp().sec() + _msg.header().stamp().nsec() * 1e-9;
+  if (lastImuTime >= 0.0) {
+    double dt = time - lastImuTime;
+    if (dt > 0.0 && dt < 0.5)    // skip gaps, e.g. after a pause or a reset
+      gyroTurnSinceOdom += _msg.angular_velocity().z() * dt;
+  }
+  lastImuTime = time;
+  haveImu = true;
 }
 
 void lidarCb(const gz::msgs::LaserScan &_msg)
@@ -404,6 +443,7 @@ void resetMode() {
   // The direction the robot faces now becomes the new 0.
   yawOffset = rawYaw;
   sensorPose.clear();
+  gyroTurnSinceOdom = 0.0;   // lastWheelOdom stays: only movement from now on counts
   correctedPose.clear();
   worldPose.clear();
   mapToOdom.clear();
