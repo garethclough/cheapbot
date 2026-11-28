@@ -380,8 +380,10 @@ void resetMode() {
   waitingForLidarData = false;
   // The direction the robot faces now becomes the new 0.
   yawOffset = rawYaw;
-  sensorPose.yaw = 0.0;
-  worldPose.yaw = 0.0;
+  sensorPose.clear();
+  correctedPose.clear();
+  worldPose.clear();
+  mapToOdom.clear();
   map.clear();
   setSpeed(0.0, 0.0);   // in case a reset arrives mid-turn
   publishPose();

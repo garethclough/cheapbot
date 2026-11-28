@@ -75,7 +75,7 @@ PoseCorrection Map::addScan(Scan scan, const Pose& scanPose) {
         hasReference = true;
         return poseCorrection;
     }
-    result = scanMatcher.match(scan, scanPose, referenceWalls);
+    result = scanMatcher.match(scan, scanPose, referencePoints, referenceWalls);
     if (!result.success) {
         scans.push_back(scan);
         return poseCorrection;

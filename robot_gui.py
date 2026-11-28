@@ -286,6 +286,14 @@ class RobotGUI(QWidget):
         self.node_timer.timeout.connect(self.check_node_available)
         self.node_timer.start(1000)
 
+        # Let the text in every label be selected with the mouse and copied
+        # (Ctrl+C or right-click > Copy). The map is a label too, but it only
+        # holds a picture, so it's left alone. The message box below is a
+        # read-only text box, which is selectable already.
+        for label in self.findChildren(QLabel):
+            if label is not self.map_label:
+                label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+
         self.log("GUI started")
 
     # ------------------------------------------------------------ commands
