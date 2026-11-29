@@ -39,6 +39,7 @@ void Map::clear() {
     rooms.clear();
     doorways.clear();
     scanOrigins.clear();
+    lidarOrigins.clear();
     frozenRooms.clear();
     frozenWalls.clear();
     referencePoints.clear();
@@ -173,6 +174,8 @@ void Map::recordScan(const Scan& scan, const Pose& pose) const
 
 PoseCorrection Map::addScan(Scan scan, const Pose& scanPose, bool skipMatching) {
     scanOrigins.push_back(scanPose.position);
+    lidarOrigins.push_back({scanPose.position.x + LIDAR_OFFSET * std::cos(scanPose.yaw),
+                            scanPose.position.y + LIDAR_OFFSET * std::sin(scanPose.yaw)});
     ScanMatchResult result;
     PoseCorrection poseCorrection;
 
@@ -395,7 +398,7 @@ void Map::update()
     std::vector<WallGroup> structuralWalls = WallFinder::structuralWalls(wholeWalls);
 
     doorways = DoorwayFinder::mergeDuplicates(
-        DoorwayFinder::find(structuralWalls, scans, scanOrigins, walls));
+        DoorwayFinder::find(structuralWalls, scans, scanOrigins, walls, lidarOrigins));
     weighReferencePoints();   // now that the doorways are known
 
     rooms = RoomBuilder::buildRooms(structuralWalls, scans, scanOrigins,
@@ -417,7 +420,7 @@ void Map::update()
         constexpr double FIRST_ROOM_MIN_LENGTH = 1.5;
         structuralWalls = WallFinder::structuralWalls(wholeWalls, FIRST_ROOM_MIN_LENGTH);
         doorways = DoorwayFinder::mergeDuplicates(
-            DoorwayFinder::find(structuralWalls, scans, scanOrigins, walls));
+            DoorwayFinder::find(structuralWalls, scans, scanOrigins, walls, lidarOrigins));
         weighReferencePoints();
         rooms = RoomBuilder::buildRooms(structuralWalls, scans, scanOrigins,
                                         referenceWeights, walls, doorways);

@@ -57,6 +57,12 @@ private:
     // Where the robot was when each scan was taken; the first one seeds
     // the first room.
     std::vector<Coordinate> scanOrigins;
+    // Where the lidar itself was for each scan (it's ahead of the robot's
+    // centre, see LIDAR_OFFSET): where its rays start.
+    std::vector<Coordinate> lidarOrigins;
+    // The lidar's distance ahead of the robot's centre (robot.sdf; robot.cc's
+    // LIDAR_OFFSET_X).
+    static constexpr double LIDAR_OFFSET = 0.325;
     std::vector<Room> rooms;
     std::vector<Doorway> doorways;
     std::vector<Furniture> furniture;

@@ -395,6 +395,10 @@ bool buildRoomChecked(
 {
     constexpr double ON_LINE = 0.02;          // metres: a corner on the line
     constexpr double MIN_DEPTH = 0.1;         // metres beyond the line (less: noise)
+    // A point this close to one of the line's own wall pieces is part of that
+    // wall, not seen past it: a long wall's line can be fitted a little in
+    // front of part of it, where rooms were mapped a few cm apart.
+    constexpr double ON_OWN_WALL = 0.05;
     constexpr double MAX_DEPTH = 2.5;         // a bed is 2 m deep
     constexpr double END_MARGIN = 0.1;        // ignore the ends of each side (corners)
     constexpr int MIN_POINTS_BEYOND = 25;
@@ -445,6 +449,16 @@ bool buildRoomChecked(
                     continue;
                 const double along = ux * s.point.x + uy * s.point.y;
                 if (along < lo + END_MARGIN || along > hi - END_MARGIN)
+                    continue;
+                bool onOwnWall = false;
+                if (line.group)
+                    for (const Wall& piece : line.group->segments)
+                        if (Geometry::distanceToSegment(s.point, piece.start, piece.end) < ON_OWN_WALL)
+                        {
+                            onOwnWall = true;
+                            break;
+                        }
+                if (onOwnWall)
                     continue;
                 beyond.push_back(d);
             }

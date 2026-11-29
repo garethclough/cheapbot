@@ -1355,6 +1355,10 @@ bool planNextRoom(std::string &message)
     }
   };
   consider(-1, currentRoom, start, start, 0.0);
+  // A room not visited yet that no clear way leads to at all.
+  for (std::size_t k = 0; k < nodes.size(); ++k)
+    if (cost[k] == INF && !visited(nodes[k].room))
+      somewhereBlocked = true;
   for (std::size_t k = 0; k < nodes.size(); ++k) {
     if (cost[k] < INF) {
       const Doorway &d = doorways[nodes[k].doorway];

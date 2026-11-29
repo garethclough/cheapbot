@@ -22,7 +22,8 @@ public:
     static std::vector<Doorway> find(const std::vector<WallGroup>& structuralWalls,
                                      const std::vector<Scan>& scans,
                                      const std::vector<Coordinate>& scanOrigins,
-                                     const std::vector<Wall>& walls = {});
+                                     const std::vector<Wall>& walls = {},
+                                     const std::vector<Coordinate>& lidarOrigins = {});
 
     // The same doorway is often found twice (once from each face of its
     // wall): keep one of each, the narrowest.

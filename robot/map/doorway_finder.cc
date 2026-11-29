@@ -99,13 +99,59 @@ bool trimToOpenDoor(double& from, double& to, double ux, double uy, double nx, d
     return false;
 }
 
+// A wide gap may be a doorway plus some wall beside it that furniture hid
+// (seen between the legs of a table and chairs, say). The opening itself is
+// where the robot saw through the wall line to things beyond it: trim the
+// gap (from, to: projections along the wall) to where those rays crossed.
+// Rays go from where the lidar was for each scan. True if it trimmed.
+bool trimToSeeThrough(double& from, double& to, double ux, double uy, double nx, double ny,
+                      double offset, const std::vector<Scan>& scans,
+                      const std::vector<Coordinate>& scanOrigins, double minWidth)
+{
+    constexpr double WIDE_GAP = 1.3;        // metres: only gaps wider than this
+    constexpr double BEYOND = 0.3;          // the point is this far past the wall line
+    constexpr double MARGIN = 0.05;         // either side of the crossings
+    constexpr std::size_t MIN_CROSSINGS = 10;
+
+    if (to - from <= WIDE_GAP)
+        return false;
+    std::vector<double> crossings;
+    const std::size_t count = std::min(scans.size(), scanOrigins.size());
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        const Coordinate& o = scanOrigins[i];
+        const double so = nx * o.x + ny * o.y - offset;
+        for (const Coordinate& p : scans[i].worldPoints)
+        {
+            const double sp = nx * p.x + ny * p.y - offset;
+            if (so * sp >= 0.0 || std::fabs(sp) < BEYOND)
+                continue;   // doesn't cross the wall line, or not far past it
+            const double t = so / (so - sp);
+            const double along = ux * (o.x + t * (p.x - o.x)) + uy * (o.y + t * (p.y - o.y));
+            if (along >= from - MARGIN && along <= to + MARGIN)
+                crossings.push_back(along);
+        }
+    }
+    if (crossings.size() < MIN_CROSSINGS)
+        return false;
+    const auto [low, high] = std::minmax_element(crossings.begin(), crossings.end());
+    const double newFrom = std::max(from, *low - MARGIN);
+    const double newTo = std::min(to, *high + MARGIN);
+    if (newTo - newFrom < minWidth || (newFrom <= from && newTo >= to))
+        return false;
+    from = newFrom;
+    to = newTo;
+    return true;
+}
+
 }  // namespace
 
 std::vector<Doorway> DoorwayFinder::find(
     const std::vector<WallGroup>& structuralCandidates,
     const std::vector<Scan>& scans,
     const std::vector<Coordinate>& scanOrigins,
-    const std::vector<Wall>& walls)
+    const std::vector<Wall>& walls,
+    const std::vector<Coordinate>& lidarOrigins)
 {
     // 0.8 m: the robot is 0.25 m wide, so it still has room either side
     // (world3's doorways are 0.95 m between their frames). Gaps behind
@@ -212,7 +258,7 @@ std::vector<Doorway> DoorwayFinder::find(
                 from = previous.maxProjection;
                 to = next.minProjection;
             }
-            const double doorwayWidth = to - from;
+            double doorwayWidth = to - from;
 
             // Ignore gaps that are too small or too large.
             if (doorwayWidth < MIN_DOORWAY_WIDTH ||
@@ -231,15 +277,25 @@ std::vector<Doorway> DoorwayFinder::find(
                 allPoints.insert(allPoints.end(),
                                  scan.worldPoints.begin(),
                                  scan.worldPoints.end());
-            const Coordinate gapStart{
+            Coordinate gapStart{
                 ux * from + nx * candidateOffset,
                 uy * from + ny * candidateOffset};
-            const Coordinate gapEnd{
+            Coordinate gapEnd{
                 ux * to + nx * candidateOffset,
                 uy * to + ny * candidateOffset};
             if (!gapInClearView(gapStart, gapEnd, nx, ny, candidateOffset,
                                 scanOrigins, allPoints))
                 continue;
+
+            // A doorway: if it's wide, only the part the robot saw through.
+            if (trimToSeeThrough(from, to, ux, uy, nx, ny, candidateOffset, scans,
+                                 lidarOrigins.empty() ? scanOrigins : lidarOrigins,
+                                 MIN_DOORWAY_WIDTH))
+            {
+                gapStart = {ux * from + nx * candidateOffset, uy * from + ny * candidateOffset};
+                gapEnd = {ux * to + nx * candidateOffset, uy * to + ny * candidateOffset};
+                doorwayWidth = to - from;
+            }
 
             // Convert the opening's projected endpoints back
             // into map coordinates.
