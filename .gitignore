@@ -18,3 +18,10 @@ install_manifest.txt
 .idea/
 .DS_Store
 .venv
+# Python
+__pycache__/
+
+# Generated map files
+map.pgm
+map.yaml
+scan_map.png
