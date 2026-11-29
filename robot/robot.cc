@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <limits>
+#include <deque>
 #include <functional>
 #include <map>
 #include <sstream>
@@ -32,6 +33,7 @@
 #include "ros2_comms.hh"
 #include "gazebo_comms.hh"
 #include "map.hh"
+#include "geometry.hh"
 #include "scan.hh"
 
 void loop();
@@ -52,6 +54,7 @@ int wallsPublisherIndex;
 int roomPublisherIndex;
 int roomsPublisherIndex;
 int logPublisherIndex;
+int statusPublisherIndex = -1;
 int posePublisherIndex = -1;
 
 
@@ -130,6 +133,22 @@ Topics topics;
 std::optional<float> maxX;
 MinMaxXY limits;
 Mode mode = Mode::STOP;
+// Explore house: after each room scan, go on to the next unvisited room by
+// itself, until there are none left. Rooms visited so far on this run, as a
+// safety limit in case the planner keeps offering the same room.
+bool exploringHouse = false;
+int roomsExplored = 0;
+// For the status bar: the room being scanned ("room 2"), and how the last
+// exploration ended (shown until something else starts).
+std::string scanRoomName = "this room";
+std::string finishedStatus;
+// Extra places to scan each room from, after the scan where the robot
+// arrives: another viewpoint sees the other sides of the furniture and the
+// walls it hid.
+constexpr int EXTRA_VIEWPOINTS = 1;
+int viewpointsLeft = 0;
+bool planViewpoint(std::string &message);
+constexpr int MAX_EXPLORE_ROOMS = 20;
 std::mutex dataMutex;
 bool waitingForLidarData = false;
 LidarMessage latestLidarData;
@@ -140,10 +159,20 @@ RoomScan roomScan;
 // The route for NEXT_ROOM mode: drive to each waypoint in turn, then scan.
 struct NextRoomTrip {
   std::vector<Coordinate> waypoints;
+  // Per waypoint: stop and take a scan before driving on to it. Set for the
+  // waypoint just past each doorway, so the robot scans from just before the
+  // doorway, facing it, to fix its position before it crosses.
+  std::vector<bool> scanBefore;
+  bool legScanned = false;   // that scan has been taken for the current waypoint
   std::size_t current = 0;
-  int targetRoom = -1;
+  int targetRoomNumber = -1;   // for messages: its number (from 1), -1 if not known yet
+  // A trip to another spot in the same room (explore house), not a new room.
+  bool viewpoint = false;
 };
 NextRoomTrip nextRoomTrip;
+// Steps of the stop-and-scan before a doorway (see doorwayScan).
+enum class DoorwayScanStep { NONE, SETTLE, WAIT_FOR_SCAN };
+DoorwayScanStep doorwayScanStep = DoorwayScanStep::NONE;
 // Corrected pose last sent on /robot/pose (odomCb checks for changes against it).
 std::optional<Pose> lastPublishedPose;
 
@@ -158,6 +187,11 @@ Pose lastWheelOdom;
 bool haveWheelOdom = false;
 // Gyro turn (radians) since odomCb last used it, and when it was last read.
 double gyroTurnSinceOdom = 0.0;
+// Recent dead-reckoned poses with their sim times (seconds), newest last, so
+// a lidar scan taken on the move can be paired with where the robot was at
+// that moment rather than a little later. About 3 s at 50 Hz.
+std::deque<std::pair<double, Pose>> sensorPoseHistory;
+constexpr size_t SENSOR_POSE_HISTORY_SIZE = 150;
 double lastImuTime = -1.0;
 bool haveImu = false;
 // The robot's true pose from Gazebo ("world sim" values), set by worldPoseCb.
@@ -244,6 +278,13 @@ bool poseChanged(const Pose &pose, const std::optional<Pose> &last)
 
 // Send a line of text on /robot/log. The publisher takes a std_msgs String
 // message, not a plain std::string, so wrap the text in one first.
+// A room's name for people, from its number (Room::number, from 1; not its
+// id, which is just its place in the map's list and can change).
+std::string roomLabel(int number)
+{
+  return "room " + std::to_string(number);
+}
+
 void publishLog(const std::string &text)
 {
   std_msgs::msg::String msg;
@@ -264,6 +305,36 @@ double quatToYaw(const gz::msgs::Quaternion &q)
 // few metres a small heading error becomes a big sideways error. So take only
 // the distance from it, and the heading from the gyro (imuCb), the way real
 // robots do. Without an IMU the wheels' own heading is used.
+// The corrected pose for a dead-reckoned one: rotate by mapToOdom.yaw, then
+// shift by mapToOdom.position (see Pose::transformBetween).
+Pose applyMapToOdom(const Pose &odom)
+{
+  Pose corrected;
+  corrected.yaw = Pose::normalizeAngle(odom.yaw + mapToOdom.yaw);
+  corrected.position.x = mapToOdom.position.x +
+      std::cos(mapToOdom.yaw) * odom.position.x -
+      std::sin(mapToOdom.yaw) * odom.position.y;
+  corrected.position.y = mapToOdom.position.y +
+      std::sin(mapToOdom.yaw) * odom.position.x +
+      std::cos(mapToOdom.yaw) * odom.position.y;
+  return corrected;
+}
+
+// The dead-reckoned pose at sim time `time` (the history entry nearest to
+// it; entries are 20 ms apart). The current pose if there's no history.
+Pose sensorPoseAt(double time)
+{
+  const Pose *best = &sensorPose;
+  double bestGap = std::numeric_limits<double>::infinity();
+  for (const auto &[t, pose] : sensorPoseHistory) {
+    if (std::fabs(t - time) < bestGap) {
+      bestGap = std::fabs(t - time);
+      best = &pose;
+    }
+  }
+  return *best;
+}
+
 void odomCb(const gz::msgs::Odometry &msg)
 {
   std::lock_guard<std::mutex> lock(dataMutex);
@@ -292,16 +363,12 @@ void odomCb(const gz::msgs::Odometry &msg)
   haveWheelOdom = true;
   haveOdom = true;
 
-  correctedPose.yaw = Pose::normalizeAngle(sensorPose.yaw + mapToOdom.yaw);
-  correctedPose.position.x =
-      mapToOdom.position.x +
-      cos(mapToOdom.yaw) * sensorPose.position.x -
-      sin(mapToOdom.yaw) * sensorPose.position.y;
+  double time = msg.header().stamp().sec() + msg.header().stamp().nsec() * 1e-9;
+  sensorPoseHistory.emplace_back(time, sensorPose);
+  if (sensorPoseHistory.size() > SENSOR_POSE_HISTORY_SIZE)
+    sensorPoseHistory.pop_front();
 
-  correctedPose.position.y =
-      mapToOdom.position.y +
-      sin(mapToOdom.yaw) * sensorPose.position.x +
-      cos(mapToOdom.yaw) * sensorPose.position.y;
+  correctedPose = applyMapToOdom(sensorPose);
 
   // Publish when it has changed enough (or for the very first reading).
   if (poseChanged(correctedPose, lastPublishedPose))
@@ -361,6 +428,9 @@ void lidarCb(const gz::msgs::LaserScan &_msg)
 //////////////////////////////////////////////////
 int main(int argc, char **argv)
 {
+  // ROBOT_RECORD_MAP=file: record what builds the map, for replay_map.
+  if (const char *recordPath = std::getenv("ROBOT_RECORD_MAP"))
+    map.setRecordFile(recordPath);
   ros2Comms.init("robot");
   if (!gazeboComms.init(topics.cmd_vel))
   {
@@ -438,12 +508,16 @@ int main(int argc, char **argv)
 
 void resetMode() {
   mode = Mode::STOP;
+  exploringHouse = false;
+  finishedStatus.clear();
+  doorwayScanStep = DoorwayScanStep::NONE;
   roomScan.reset();
   waitingForLidarData = false;
   // The direction the robot faces now becomes the new 0.
   yawOffset = rawYaw;
   sensorPose.clear();
   gyroTurnSinceOdom = 0.0;   // lastWheelOdom stays: only movement from now on counts
+  sensorPoseHistory.clear();
   correctedPose.clear();
   worldPose.clear();
   mapToOdom.clear();
@@ -475,11 +549,77 @@ bool cmdStartScan(const Json::Value &, std::string &message)
     return false;
   }
   setSpeed(0.0, 0.0);   // in case a move & scan was mid-turn
+  exploringHouse = false;   // a scan by hand ends an exploration
+  finishedStatus.clear();
+  scanRoomName = "this room";
   roomScan.reset();
   waitingForLidarData = false;
   mode = Mode::SCAN_ROOM;
   message = "Room scan started";
   return true;
+}
+
+// {"cmd": "explore_house"}: map the whole house by itself. Scan this room
+// (starting a new map), then keep driving to the nearest unvisited room and
+// scanning it until there are none left. Progress arrives on /robot/log.
+bool cmdExploreHouse(const Json::Value &, std::string &message)
+{
+  if (exploringHouse) {
+    message = "Already exploring the house";
+    return false;
+  }
+  if (mode == Mode::SCAN_ROOM || mode == Mode::MOVE_AND_SCAN ||
+      mode == Mode::NEXT_ROOM) {
+    message = "Busy: wait for the current scan or move to finish";
+    return false;
+  }
+  setSpeed(0.0, 0.0);
+  exploringHouse = true;
+  finishedStatus.clear();
+  scanRoomName = "room 1";   // the first room found is room 1
+  roomsExplored = 0;
+  viewpointsLeft = EXTRA_VIEWPOINTS;
+  roomScan.reset();   // clearMapFirst: start a new map
+  waitingForLidarData = false;
+  mode = Mode::SCAN_ROOM;
+  message = "Exploring the house: scanning the first room";
+  return true;
+}
+
+// Called when a room scan has finished while exploring: set off for the next
+// room, or stop if there isn't one.
+void continueExploring()
+{
+  std::string plan;
+  // First, scan this room again from another spot, if there's a clear one.
+  if (viewpointsLeft > 0) {
+    viewpointsLeft--;
+    if (planViewpoint(plan)) {
+      mode = Mode::NEXT_ROOM;
+      publishLog("Explore house: " + plan);
+      return;
+    }
+    publishLog("Explore house: no second spot to scan from (" + plan + ")");
+  }
+  roomsExplored++;
+  if (roomsExplored >= MAX_EXPLORE_ROOMS) {
+    exploringHouse = false;
+    finishedStatus = "Stopped exploring after " + std::to_string(roomsExplored) + " rooms";
+    publishLog("Explore house: stopped after " + std::to_string(roomsExplored) + " rooms");
+    return;
+  }
+  if (!planNextRoom(plan)) {
+    exploringHouse = false;
+    finishedStatus = "Finished exploring: " + std::to_string(roomsExplored) +
+                     (roomsExplored == 1 ? " room mapped" : " rooms mapped");
+    publishLog("Explore house finished after " + std::to_string(roomsExplored) +
+               (roomsExplored == 1 ? " room: " : " rooms: ") + plan);
+    return;
+  }
+  map.freezeRoomAt(getCurrentPose().position);
+  mode = Mode::NEXT_ROOM;
+  viewpointsLeft = EXTRA_VIEWPOINTS;   // for the room it's going to
+  publishLog("Explore house: " + plan);
 }
 
 // {"cmd": "move_and_scan", "angle": 90}: turn to angle (degrees), take one
@@ -495,6 +635,8 @@ bool cmdMoveAndScan(const Json::Value &request, std::string &message)
     message = "Busy: room scan in progress";
     return false;
   }
+  exploringHouse = false;
+  finishedStatus.clear();
   turnTargetYaw = Pose::normalizeAngle(angle.asDouble() * M_PI / 180.0);
   moveAndScanStep = MoveAndScanStep::TURN;
   mode = Mode::MOVE_AND_SCAN;
@@ -513,6 +655,8 @@ bool cmdNextRoom(const Json::Value &, std::string &message)
   }
   if (!planNextRoom(message))
     return false;
+  exploringHouse = false;   // one room by hand, not the whole house
+  finishedStatus.clear();
   // The robot is leaving this room: fix its walls and outline as they are.
   map.freezeRoomAt(getCurrentPose().position);
   mode = Mode::NEXT_ROOM;
@@ -541,6 +685,7 @@ const std::map<std::string, CommandHandler> commandHandlers = {
   {"move_and_scan", cmdMoveAndScan},
   {"pose_source",   cmdPoseSource},
   {"next_room",     cmdNextRoom},
+  {"explore_house", cmdExploreHouse},
 };
 
 // Parse the JSON, find the handler for "cmd", run it.
@@ -585,6 +730,11 @@ void setUpGuiCommunication()
   roomsPublisherIndex = ros2Comms.addPublisher<std_msgs::msg::String>("/robot/rooms");
   posePublisherIndex = ros2Comms.addPublisher<std_msgs::msg::Float64MultiArray>(
       "/robot/pose", rclcpp::QoS(1).transient_local());
+  // What the robot is doing, for the GUI's status bar, as JSON:
+  // {"text": "Scanning room 2: view 3 of 4", "exploring": true}. Kept for a
+  // GUI that starts later (transient_local), like the pose.
+  statusPublisherIndex = ros2Comms.addPublisher<std_msgs::msg::String>(
+      "/robot/status", rclcpp::QoS(1).transient_local());
 
 }
 
@@ -617,24 +767,14 @@ void rotateCoordinates(
     }
 }
 
-void processLidarData(bool clearCoordinates = true) {
-  const gz::msgs::LaserScan &msg = latestLidarData.getMessage();
-  if (clearCoordinates) {
-    map.clear();
-  }
+// Turn a lidar message into points: relative to the lidar (localPoints) and
+// in the world (worldPoints), assuming the robot is at `pose`.
+Scan buildScan(const gz::msgs::LaserScan &msg, const Pose &pose)
+{
   Scan scan;
-  Pose &pose = getCurrentPose();
-  std_msgs::msg::String logMsg;
   double currentYaw = pose.yaw;
-  logMsg.data = "Current yaw in lidar calc: " + radiansToDegreesString(currentYaw) + " - World yaw: " + radiansToDegreesString(worldPose.yaw);
-  ros2Comms.publish(logPublisherIndex, logMsg);
   double angle = msg.angle_min();
   double angleIncrement = msg.angle_step();
-  logMsg.data = "Lidar angle min: " + radiansToDegreesString(msg.angle_min()) +
-                ", max: " + radiansToDegreesString(msg.angle_max()) +
-                ", increment: " + radiansToDegreesString(msg.angle_step());
-  ros2Comms.publish(logPublisherIndex, logMsg);
-  std::vector<Coordinate> newCoordinates;
   double lx = pose.position.x + LIDAR_OFFSET_X * std::cos(currentYaw);   // lidar position in the world
   double ly = pose.position.y + LIDAR_OFFSET_X * std::sin(currentYaw);
   for (int i = 0; i < msg.ranges_size(); i++)
@@ -664,6 +804,25 @@ void processLidarData(bool clearCoordinates = true) {
 
         angle += angleIncrement;
     }
+  return scan;
+}
+
+void processLidarData(bool clearCoordinates = true) {
+  const gz::msgs::LaserScan &msg = latestLidarData.getMessage();
+  if (clearCoordinates) {
+    map.clear();
+  }
+  Scan scan;
+  Pose &pose = getCurrentPose();
+  std_msgs::msg::String logMsg;
+  double currentYaw = pose.yaw;
+  logMsg.data = "Current yaw in lidar calc: " + radiansToDegreesString(currentYaw) + " - World yaw: " + radiansToDegreesString(worldPose.yaw);
+  ros2Comms.publish(logPublisherIndex, logMsg);
+  logMsg.data = "Lidar angle min: " + radiansToDegreesString(msg.angle_min()) +
+                ", max: " + radiansToDegreesString(msg.angle_max()) +
+                ", increment: " + radiansToDegreesString(msg.angle_step());
+  ros2Comms.publish(logPublisherIndex, logMsg);
+  scan = buildScan(msg, pose);
 
   PoseCorrection poseCorrection = map.addScan(scan, pose, poseSource == PoseSource::WORLD);
   if (poseCorrection.success) {
@@ -726,6 +885,8 @@ void scanRoomLoop() {
             if (roomScan.currentScan >= roomScan.numScans) {
               roomScan.reset();
               mode = Mode::STOP;
+              if (exploringHouse)
+                continueExploring();   // on to the next room, if any
             } else {
               roomScan.mode = RoomScanMode::WAIT_FOR_ROOM_SCAN;
             }
@@ -942,19 +1103,25 @@ bool planNextRoom(std::string &message)
   }
 
   nextRoomTrip.waypoints.clear();
-  std::string route = "Room " + std::to_string(currentRoom);
+  nextRoomTrip.scanBefore.clear();
+  std::string route = "Room " + std::to_string(rooms[currentRoom].number);
   for (const auto &[doorwayIndex, fromRoom] : crossings) {
     const Doorway &d = doorways[doorwayIndex];
     const Coordinate m = middleOf(d);
     const Coordinate n = outOf(d, fromRoom);
     nextRoomTrip.waypoints.push_back({m.x - n.x * DOORWAY_CLEARANCE, m.y - n.y * DOORWAY_CLEARANCE});
+    nextRoomTrip.scanBefore.push_back(false);
     nextRoomTrip.waypoints.push_back({m.x + n.x * DOORWAY_CLEARANCE, m.y + n.y * DOORWAY_CLEARANCE});
+    nextRoomTrip.scanBefore.push_back(true);   // scan before crossing
     const int into = otherSide(d, fromRoom);
-    route += validRoom(into) ? " -> room " + std::to_string(into) : std::string(" -> unexplored room");
+    route += validRoom(into) ? " -> " + roomLabel(rooms[into].number) : std::string(" -> unexplored room");
   }
   nextRoomTrip.waypoints.push_back(bestTarget);
+  nextRoomTrip.scanBefore.push_back(false);
   nextRoomTrip.current = 0;
-  nextRoomTrip.targetRoom = bestRoom;
+  nextRoomTrip.legScanned = false;
+  nextRoomTrip.targetRoomNumber = validRoom(bestRoom) ? rooms[bestRoom].number : -1;
+  nextRoomTrip.viewpoint = false;
 
   char length[32];
   std::snprintf(length, sizeof length, "%.1f", bestTotal);
@@ -962,6 +1129,164 @@ bool planNextRoom(std::string &message)
             std::to_string(crossings.size()) + " doorway" +
             (crossings.size() == 1 ? "" : "s") + ")";
   return true;
+}
+
+// While driving between rooms, correct the pose once a second from a lidar
+// scan, without adding the scan to the map: square it to the house's walls
+// (heading), then match its points and walls against the map so far
+// (position too). The scan is paired with the dead-reckoned pose from the
+// moment it was taken (sensorPoseAt), so the robot moving on in the
+// meantime doesn't matter. Not while turning hard, though.
+bool drivingScanPending = false;
+
+void cancelDrivingScan()
+{
+  if (drivingScanPending)
+    waitingForLidarData = false;
+  drivingScanPending = false;
+}
+
+void correctPoseWhileDriving(double turnRate)
+{
+  constexpr auto INTERVAL = std::chrono::milliseconds(1000);
+  constexpr double MAX_TURN_RATE = 0.2;   // rad/s
+  constexpr double GAIN = 0.5;   // apply half of each fix, to smooth out noise
+  static std::chrono::steady_clock::time_point lastRequest;
+
+  if (poseSource != PoseSource::SENSORS || std::fabs(turnRate) > MAX_TURN_RATE) {
+    cancelDrivingScan();
+    return;
+  }
+  if (drivingScanPending) {
+    if (waitingForLidarData)
+      return;   // lidarCb hasn't delivered it yet
+    drivingScanPending = false;
+    const gz::msgs::LaserScan &msg = latestLidarData.getMessage();
+    double time = msg.header().stamp().sec() + msg.header().stamp().nsec() * 1e-9;
+    Pose odomAtScan = sensorPoseAt(time);
+    Pose poseAtScan = applyMapToOdom(odomAtScan);
+    PoseCorrection fix = map.locate(buildScan(msg, poseAtScan), poseAtScan);
+    if (!fix.success)
+      return;
+    // The mapToOdom that would make the scan fit, then move halfway to it.
+    Pose target = Pose::transformBetween(odomAtScan, fix.correctedPose);
+    mapToOdom.position.x += GAIN * (target.position.x - mapToOdom.position.x);
+    mapToOdom.position.y += GAIN * (target.position.y - mapToOdom.position.y);
+    mapToOdom.yaw = Pose::normalizeAngle(
+        mapToOdom.yaw + GAIN * Pose::normalizeAngle(target.yaw - mapToOdom.yaw));
+    correctedPose = applyMapToOdom(sensorPose);
+    std::cout << "Driving fix at (" << poseAtScan.position.x << ", " << poseAtScan.position.y
+              << "): dx " << fix.correctedPose.position.x - poseAtScan.position.x
+              << ", dy " << fix.correctedPose.position.y - poseAtScan.position.y << ", "
+              << Pose::normalizeAngle(fix.correctedPose.yaw - poseAtScan.yaw) * 180.0 / M_PI
+              << " deg" << std::endl;
+    return;
+  }
+  auto now = std::chrono::steady_clock::now();
+  if (now - lastRequest >= INTERVAL) {
+    lastRequest = now;
+    drivingScanPending = true;
+    waitingForLidarData = true;   // ask lidarCb for the next scan
+  }
+}
+
+// Explore house: pick another spot in the current room to scan from, as far
+// across the room from here as is clear, and set up the trip there. Spots
+// are tried from the far side towards the middle, then halfway to each
+// corner. A spot must be well away from the walls and from every point seen
+// so far (room to turn on the spot), and the straight path to it clear.
+bool planViewpoint(std::string &message)
+{
+  constexpr double WALL_CLEARANCE = 0.7;    // metres from the room outline
+  constexpr double SPIN_CLEARANCE = 0.55;   // from any point, to turn on the spot
+  constexpr double PATH_CLEARANCE = 0.35;   // from any point, along the way
+  constexpr double MIN_MOVE = 1.2;          // nearer than this isn't worth it
+
+  MapMessage mapMessage = map.getMessage();
+  const Coordinate here = getCurrentPose().position;
+  const Room *room = nullptr;
+  for (const Room &r : mapMessage.rooms) {
+    if (r.contains(here)) {
+      room = &r;
+      break;
+    }
+  }
+  if (!room) {
+    message = "the robot isn't inside a mapped room";
+    return false;
+  }
+
+  const Coordinate centre = room->centre();
+  std::vector<Coordinate> candidates;
+  for (double t : {1.0, 0.75, 0.5, 0.25, 0.0})
+    candidates.push_back({centre.x + t * (centre.x - here.x), centre.y + t * (centre.y - here.y)});
+  for (const Corner &corner : room->corners)
+    candidates.push_back({(centre.x + corner.x) / 2, (centre.y + corner.y) / 2});
+
+  for (const Coordinate &spot : candidates) {
+    if (!room->contains(spot) || room->distanceToOutline(spot) < WALL_CLEARANCE)
+      continue;
+    if (std::hypot(spot.x - here.x, spot.y - here.y) < MIN_MOVE)
+      continue;
+    bool clear = true;
+    for (const Coordinate &p : mapMessage.coordinates) {
+      if (std::hypot(p.x - spot.x, p.y - spot.y) < SPIN_CLEARANCE ||
+          Geometry::distanceToSegment(p, here, spot) < PATH_CLEARANCE) {
+        clear = false;
+        break;
+      }
+    }
+    if (!clear)
+      continue;
+
+    nextRoomTrip.waypoints = {spot};
+    nextRoomTrip.scanBefore = {false};
+    nextRoomTrip.current = 0;
+    nextRoomTrip.legScanned = false;
+    nextRoomTrip.targetRoomNumber = room->number;
+    nextRoomTrip.viewpoint = true;
+    char text[96];
+    std::snprintf(text, sizeof text, "scanning room %d again from (%.1f, %.1f), %.1f m away",
+                  room->number, spot.x, spot.y, std::hypot(spot.x - here.x, spot.y - here.y));
+    message = text;
+    return true;
+  }
+  message = "no clear spot far enough away";
+  return false;
+}
+
+// The stop-and-scan before a doorway (see NextRoomTrip::scanBefore): stop,
+// wait a moment for the robot to settle, take one scan and add it to the
+// map, matching it like a room scan.
+
+void doorwayScan()
+{
+  constexpr auto SETTLE_TIME = std::chrono::milliseconds(700);
+  static std::chrono::steady_clock::time_point stopped;
+  switch (doorwayScanStep) {
+    case DoorwayScanStep::NONE:
+      setSpeed(0.0, 0.0);
+      cancelDrivingScan();
+      stopped = std::chrono::steady_clock::now();
+      doorwayScanStep = DoorwayScanStep::SETTLE;
+      publishLog("At a doorway: stopping to scan before crossing");
+      break;
+    case DoorwayScanStep::SETTLE:
+      if (std::chrono::steady_clock::now() - stopped >= SETTLE_TIME) {
+        waitingForLidarData = true;   // ask lidarCb for the next scan
+        doorwayScanStep = DoorwayScanStep::WAIT_FOR_SCAN;
+      }
+      break;
+    case DoorwayScanStep::WAIT_FOR_SCAN:
+      if (!waitingForLidarData) {
+        processLidarData(false);   // add to the map, keeping what's there
+        publishCoordinates();
+        nextRoomTrip.legScanned = true;
+        doorwayScanStep = DoorwayScanStep::NONE;
+        publishLog("Doorway scan done");
+      }
+      break;
+  }
 }
 
 // Drive to each waypoint in turn: turn on the spot to face it if it's more
@@ -987,11 +1312,22 @@ void nextRoomLoop()
 
   if (distance < WAYPOINT_TOLERANCE) {
     nextRoomTrip.current++;
+    nextRoomTrip.legScanned = false;
     if (nextRoomTrip.current >= nextRoomTrip.waypoints.size()) {
       setSpeed(0.0, 0.0);
-      publishLog(nextRoomTrip.targetRoom >= 0
-                     ? "Arrived in room " + std::to_string(nextRoomTrip.targetRoom) + ", scanning it"
-                     : std::string("Arrived in the next room, scanning it"));
+      cancelDrivingScan();
+      if (nextRoomTrip.viewpoint)
+        publishLog("Reached the second spot in " + roomLabel(nextRoomTrip.targetRoomNumber) +
+                   ", scanning from here");
+      else
+        publishLog(nextRoomTrip.targetRoomNumber >= 0
+                       ? "Arrived in " + roomLabel(nextRoomTrip.targetRoomNumber) + ", scanning it"
+                       : std::string("Arrived in the next room, scanning it"));
+      if (nextRoomTrip.viewpoint)
+        scanRoomName = roomLabel(nextRoomTrip.targetRoomNumber) + " from a second spot";
+      else
+        scanRoomName = nextRoomTrip.targetRoomNumber >= 0 ? roomLabel(nextRoomTrip.targetRoomNumber)
+                                                    : std::string("the new room");
       roomScan.reset();
       roomScan.clearMapFirst = false;   // keep the rooms already mapped
       waitingForLidarData = false;
@@ -1008,15 +1344,25 @@ void nextRoomLoop()
       Pose::normalizeAngle(std::atan2(dy, dx) - pose.yaw);
   double turn = std::clamp(1.5 * headingError, -0.5, 0.5);
 
+  // Facing a doorway that needs a scan first: take it before setting off.
+  if (nextRoomTrip.current < nextRoomTrip.scanBefore.size() &&
+      nextRoomTrip.scanBefore[nextRoomTrip.current] && !nextRoomTrip.legScanned &&
+      std::fabs(headingError) <= TURN_FIRST_ANGLE) {
+    doorwayScan();
+    return;
+  }
+
   if (std::fabs(headingError) > TURN_FIRST_ANGLE) {
     // Face the waypoint first, turning on the spot.
     if (std::fabs(turn) < 0.1)
       turn = std::copysign(0.1, turn);
     setSpeed(0.0, turn);
+    cancelDrivingScan();
   } else {
     // Drive towards it, slowing down for the last metre or so.
     double forward = std::clamp(0.8 * distance, 0.1, MAX_SPEED);
     setSpeed(forward, turn);
+    correctPoseWhileDriving(turn);
   }
 }
 
@@ -1057,8 +1403,57 @@ void moveAndScanLoop() {
   }
 }
 
+// One line on what the robot is doing, for the GUI's status bar.
+std::string describeActivity()
+{
+  switch (mode) {
+    case Mode::SCAN_ROOM: {
+      int view = std::min(roomScan.currentScan + 1, roomScan.numScans);
+      return "Scanning " + scanRoomName + ": view " + std::to_string(view) +
+             " of " + std::to_string(roomScan.numScans);
+    }
+    case Mode::NEXT_ROOM: {
+      if (doorwayScanStep != DoorwayScanStep::NONE)
+        return "Stopped at a doorway, scanning before crossing";
+      if (nextRoomTrip.viewpoint)
+        return "Driving to a second spot in " + roomLabel(nextRoomTrip.targetRoomNumber);
+      std::string destination = nextRoomTrip.targetRoomNumber >= 0
+          ? roomLabel(nextRoomTrip.targetRoomNumber) : std::string("the next room");
+      return "Driving to " + destination + " (waypoint " +
+             std::to_string(nextRoomTrip.current + 1) + " of " +
+             std::to_string(nextRoomTrip.waypoints.size()) + ")";
+    }
+    case Mode::MOVE_AND_SCAN:
+      return "Turning to scan";
+    case Mode::MOVE_FORWARD:
+      return "Moving forward";
+    case Mode::STOP:
+    default:
+      return finishedStatus.empty() ? "Idle" : finishedStatus;
+  }
+}
+
+// Send the status (see setUpGuiCommunication) when it has changed.
+void publishStatus()
+{
+  static std::string lastSent;
+  Json::Value status;
+  status["text"] = describeActivity();
+  status["exploring"] = exploringHouse;
+  Json::StreamWriterBuilder writer;
+  writer["indentation"] = "";
+  std::string text = Json::writeString(writer, status);
+  if (text == lastSent || statusPublisherIndex < 0)
+    return;
+  lastSent = text;
+  std_msgs::msg::String message;
+  message.data = text;
+  ros2Comms.publish(statusPublisherIndex, message);
+}
+
 void loop() {
   std::lock_guard<std::mutex> lock(dataMutex);
+  publishStatus();
 
   // loop() runs 20 times a second, so modes that wait only print when
   // they're first entered, not every time round.

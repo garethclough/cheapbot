@@ -1,0 +1,7 @@
+# Made by make_house_assets.py
+newmtl house_bricks
+Ka 1 1 1
+Kd 1 1 1
+Ks 0.05 0.05 0.05
+Ns 10
+map_Kd brick.png

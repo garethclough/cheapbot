@@ -9,7 +9,11 @@
             <left_joint>left_wheel_joint</left_joint>
             <right_joint>right_wheel_joint</right_joint>
             <wheel_separation>0.3</wheel_separation>
-            <wheel_radius>0.1</wheel_radius>
+            <!-- Deliberate calibration error: the wheels are really 0.1 m, but
+                 the drive plugin is told 0.102 m. So odometry reports 2% more
+                 distance than the robot really drives, like a real robot with
+                 worn tyres. Set back to 0.1 for perfect wheel odometry. -->
+            <wheel_radius>0.102</wheel_radius>
             <odom_publish_frequency>50</odom_publish_frequency>
             <topic>cmd_vel</topic>
             <odom_topic>/odom</odom_topic>
@@ -31,16 +35,18 @@
                 <update_rate>100</update_rate>
                 <visualize>true</visualize>
                 <topic>imu</topic>
-                <!-- A realistic gyro: a little noise and a small bias, so the
-                     heading still drifts slowly and the scan matcher is needed. -->
+                <!-- A cheap MEMS gyro: noisy, with a bias of about 5 deg/min
+                     (0.0015 rad/s; Gazebo picks its sign at random), so the
+                     heading drifts and the scan matcher has to correct it.
+                     A good IMU would be stddev 0.0002, bias_mean 0.0001. -->
                 <imu>
                     <angular_velocity>
                         <z>
                             <noise type="gaussian">
                                 <mean>0</mean>
-                                <stddev>0.0002</stddev>
-                                <bias_mean>0.0001</bias_mean>
-                                <bias_stddev>0.00001</bias_stddev>
+                                <stddev>0.002</stddev>
+                                <bias_mean>0.0015</bias_mean>
+                                <bias_stddev>0.0003</bias_stddev>
                             </noise>
                         </z>
                     </angular_velocity>

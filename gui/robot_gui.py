@@ -4,10 +4,11 @@ import math
 from PySide6.QtWidgets import (
     QApplication, QWidget, QPushButton,
     QTextEdit, QVBoxLayout, QHBoxLayout, QLabel, QDoubleSpinBox,
-    QRadioButton, QButtonGroup, QGridLayout
+    QRadioButton, QButtonGroup, QGridLayout, QFileDialog
 )
-from PySide6.QtCore import QTimer, Qt, QPointF
-from PySide6.QtGui import QPixmap, QPainter, QColor, QPen, QKeySequence, QShortcut, QPolygonF
+from PySide6.QtCore import QTimer, Qt, QPointF, QRectF, QMarginsF
+from PySide6.QtGui import (QPixmap, QPainter, QColor, QPen, QKeySequence, QShortcut,
+                           QPolygonF, QPdfWriter, QPageSize, QPageLayout, QFont)
 from datetime import datetime
 
 import rclpy
@@ -29,10 +30,16 @@ COORDINATES_TOPIC = "/robot/coordinates"
 WALLS_TOPIC = "/robot/walls"
 # Rooms and doorways found by the robot, as a JSON string:
 # {"rooms": [{"id", "closed", "area", "perimeter", "corners": [[x, y], ...]}],
-#  "doorways": [{"start": [x, y], "end": [x, y], "width", "roomA", "roomB"}]}
+#  "doorways": [{"start": [x, y], "end": [x, y], "width", "roomA", "roomB"}],
+#  "furniture": [{"room", "points", "width", "depth", "corners": [[x, y] x 4]}]}
+# Rooms also have a "number" (1, 2, ...) to show people, doorways "numberA"
+# and "numberB", furniture "roomNumber".
 ROOMS_TOPIC = "/robot/rooms"
 LOG_TOPIC = "/robot/log"
 POSE_TOPIC = "/robot/pose"
+# What the robot is doing, as JSON: {"text": "Scanning room 2: view 3 of 4",
+# "exploring": true}. Shown in the status bar.
+STATUS_TOPIC = "/robot/status"
 # Where the robot's position/heading should come from:
 # "sensors" = odometry and other robot sensors, "world" = Gazebo's true values.
 POSE_SOURCE_SENSORS = "sensors"
@@ -43,6 +50,7 @@ MAP_MARGIN = 20     # empty border around the points, in pixels
 WALL_COLOUR = QColor(230, 120, 20)   # orange
 CORNER_COLOUR = QColor(150, 60, 190)  # purple
 DOORWAY_COLOUR = QColor(30, 170, 60)  # green
+FURNITURE_COLOUR = QColor(140, 90, 40)  # brown
 # One colour per room, used for its shading and outline.
 ROOM_COLOURS = [QColor(150, 60, 190), QColor(31, 119, 180), QColor(200, 120, 20),
                 QColor(40, 150, 140), QColor(190, 50, 90)]
@@ -51,6 +59,13 @@ ROOM_COLOURS = [QColor(150, 60, 190), QColor(31, 119, 180), QColor(200, 120, 20)
 SENSORS_COLOUR = QColor(31, 119, 180)   # blue
 WORLD_COLOUR = QColor(40, 160, 40)      # green
 CORRECTED_COLOUR = QColor(200, 40, 40)  # red
+
+
+def room_name(number):
+    """A room's name from its number. The robot numbers rooms for people from
+    1 ("number"), and keeps each room's number as the map is updated; its
+    "id" is only its place in the robot's list, from 0, and can change."""
+    return f"Room {number}" if number else "an unknown room"
 
 
 def side_lengths(corners):
@@ -152,6 +167,7 @@ class RobotGUI(QWidget):
         self.map_walls = []    # [((x1, y1), (x2, y2)), ...]
         self.map_rooms = []    # [{"id", "closed", "area", "perimeter", "corners"}, ...]
         self.map_doorways = [] # [{"start", "end", "width", "roomA", "roomB"}, ...]
+        self.map_furniture = [] # [{"room", "points", "width", "depth", "corners"}, ...]
         self.rooms_sub = ros_node.create_subscription(
             String, ROOMS_TOPIC, self.on_rooms, 10)
         self.walls_sub = ros_node.create_subscription(
@@ -169,6 +185,10 @@ class RobotGUI(QWidget):
         # the world values are NaN until the node has Gazebo's pose.
         self.pose_sub = ros_node.create_subscription(
             Float64MultiArray, POSE_TOPIC, self.on_pose, latest_only)
+        # Also transient_local: the robot's latest status, even if it's idle.
+        self.status_sub = ros_node.create_subscription(
+            String, STATUS_TOPIC, self.on_status, latest_only)
+        self.robot_exploring = False
 
         self.setWindowTitle("Robot Controller")
         self.resize(500, 700)
@@ -189,6 +209,24 @@ class RobotGUI(QWidget):
         # Drive through a doorway into a room not visited yet, and scan it.
         self.next_room_button = QPushButton("Next Room")
         self.next_room_button.clicked.connect(self.next_room)
+
+        # Map the whole house: scan this room, then visit and scan every
+        # other room it can reach, one after another, until none are left.
+        self.explore_button = QPushButton("Explore House")
+        self.explore_button.clicked.connect(self.explore_house)
+
+        # Save the room plan as a PDF. Only when there's a plan to save and
+        # the robot isn't in the middle of exploring (see update_pdf_button).
+        self.pdf_button = QPushButton("Save PDF")
+        self.pdf_button.setToolTip("Save the room plan as a PDF")
+        self.pdf_button.clicked.connect(self.save_pdf)
+        self.pdf_button.setEnabled(False)
+
+        # Status bar: what the robot is doing, from /robot/status.
+        self.status_label = QLabel("Robot status: waiting for the robot program...")
+        self.status_label.setStyleSheet(
+            "QLabel { background: #eef2f7; border: 1px solid #c5cfdb; "
+            "border-radius: 3px; padding: 4px 6px; }")
 
         # Pose table: one row per source, columns x, y, yaw.
         #            x        y        yaw
@@ -261,8 +299,11 @@ class RobotGUI(QWidget):
         button_row.addWidget(self.reset_button)
         button_row.addWidget(self.start_scan_button)
         button_row.addWidget(self.next_room_button)
+        button_row.addWidget(self.explore_button)
+        button_row.addWidget(self.pdf_button)
         button_row.addWidget(self.copy_all_button)
         layout.addLayout(button_row)
+        layout.addWidget(self.status_label)
 
         source_row = QHBoxLayout()
         source_row.addWidget(QLabel("Use:"))
@@ -368,6 +409,29 @@ class RobotGUI(QWidget):
         # Runs inside spin_once. Just append the message to the text box.
         self.log(msg.data)
 
+    def on_status(self, msg):
+        # Runs inside spin_once.
+        try:
+            status = json.loads(msg.data)
+        except json.JSONDecodeError:
+            return
+        self.robot_exploring = bool(status.get("exploring", False))
+        text = status.get("text", "")
+        prefix = "Exploring: " if self.robot_exploring else ""
+        self.status_label.setText(f"Robot status: {prefix}{text}")
+        self.update_pdf_button()
+
+    def update_pdf_button(self):
+        """PDF only when there's a plan (some rooms) and the robot isn't exploring."""
+        has_plan = bool(self.map_rooms)
+        self.pdf_button.setEnabled(has_plan and not self.robot_exploring)
+        if self.robot_exploring:
+            self.pdf_button.setToolTip("Available when the robot has finished exploring")
+        elif not has_plan:
+            self.pdf_button.setToolTip("Available when there's a room plan to save")
+        else:
+            self.pdf_button.setToolTip("Save the room plan as a PDF")
+
     def on_pose(self, msg):
         # Runs inside spin_once (Qt thread), so it can update the labels directly.
         # msg.data = [sensor x, y, yaw, corrected x, y, yaw, world x, y, yaw]:
@@ -413,7 +477,7 @@ class RobotGUI(QWidget):
         rooms = data.get("rooms", [])
         for room in rooms:
             room["corners"] = [tuple(c) for c in room.get("corners", [])]
-        self.latest_rooms = (rooms, data.get("doorways", []))
+        self.latest_rooms = (rooms, data.get("doorways", []), data.get("furniture", []))
 
     def on_coordinates(self, msg):
         # Runs inside spin_once. Just keep the newest message; drawing happens
@@ -432,10 +496,12 @@ class RobotGUI(QWidget):
             self.map_walls = self.latest_walls
             self.latest_walls = None
         if self.latest_rooms is not None:
-            self.map_rooms, self.map_doorways = self.latest_rooms
+            self.map_rooms, self.map_doorways, self.map_furniture = self.latest_rooms
             self.latest_rooms = None
             self.room_info.setText(self.describe_rooms())
-        self.draw_map(self.map_points, self.map_walls, self.map_rooms, self.map_doorways)
+            self.update_pdf_button()
+        self.draw_map(self.map_points, self.map_walls, self.map_rooms, self.map_doorways,
+                      self.map_furniture)
 
         timestamp = datetime.now().strftime("%H:%M:%S")
         self.map_info.setText(f"{len(self.map_points)} points, "
@@ -474,17 +540,20 @@ class RobotGUI(QWidget):
         if not self.map_rooms:
             return "Rooms: none found yet"
         lines = []
-        for room in self.map_rooms:
+        for room in sorted(self.map_rooms, key=lambda r: r.get("number", 0)):
             status = "closed" if room["closed"] else "not closed (some sides not seen)"
-            lines.append(f"Room {room['id']}: {describe_dimensions(room['corners'])}, "
+            lines.append(f"{room_name(room.get('number'))}: {describe_dimensions(room['corners'])}, "
                          f"area {room['area']:.2f} m², "
                          f"perimeter {room['perimeter']:.2f} m, {status}")
         for door in self.map_doorways:
-            lines.append(f"Doorway {door['width']:.2f} m wide, joins room "
-                         f"{door['roomA']} and room {door['roomB']}")
+            lines.append(f"Doorway {door['width']:.2f} m wide, joins "
+                         f"{room_name(door.get('numberA'))} and {room_name(door.get('numberB'))}")
+        for piece in self.map_furniture:
+            lines.append(f"Furniture in {room_name(piece.get('roomNumber'))}: "
+                         f"{piece['width']:.2f} m × {piece['depth']:.2f} m")
         return "\n".join(lines)
 
-    def draw_map(self, points, walls=(), rooms=(), doorways=()):
+    def draw_map(self, points, walls=(), rooms=(), doorways=(), furniture=()):
         pixmap = QPixmap(MAP_SIZE, MAP_SIZE)
         pixmap.fill(QColor("white"))
         painter = QPainter(pixmap)
@@ -522,6 +591,15 @@ class RobotGUI(QWidget):
             painter.drawPolygon(QPolygonF([to_pixel(x, y) for x, y in room["corners"]]))
         painter.setBrush(Qt.NoBrush)
 
+        # Furniture: brown boxes, over the room shading, under the points.
+        painter.setPen(QPen(FURNITURE_COLOUR, 1.5))
+        fill = QColor(FURNITURE_COLOUR)
+        fill.setAlpha(90)
+        painter.setBrush(fill)
+        for piece in furniture:
+            painter.drawPolygon(QPolygonF([to_pixel(x, y) for x, y in piece["corners"]]))
+        painter.setBrush(Qt.NoBrush)
+
         # Points: small black dots.
         painter.setPen(QPen(QColor("black"), 2))
         for x, y in points:
@@ -550,7 +628,7 @@ class RobotGUI(QWidget):
             # Name just below the middle, clear of the origin cross.
             middle = to_pixel(sum(x for x, _ in corners) / len(corners),
                               sum(y for _, y in corners) / len(corners))
-            name = f"Room {room['id']}"
+            name = room_name(room.get('number'))
             width = painter.fontMetrics().horizontalAdvance(name)
             painter.setPen(QPen(colour, 1))
             painter.drawText(middle + QPointF(-width / 2, 22), name)
@@ -587,6 +665,8 @@ class RobotGUI(QWidget):
         self.map_walls = []
         self.map_rooms = []
         self.map_doorways = []
+        self.map_furniture = []
+        self.update_pdf_button()
         self.room_info.setText("Rooms: --")
         self.draw_map([])
         self.map_info.setText(f"Map cleared, waiting for {COORDINATES_TOPIC}...")
@@ -601,6 +681,11 @@ class RobotGUI(QWidget):
     def next_room(self):
         # The robot replies straight away; progress arrives on /robot/log.
         self.send_command({"cmd": "next_room"}, "Next room")
+
+    def explore_house(self):
+        # Starts a new map. Progress arrives on /robot/log; "Explore house
+        # finished" when there are no rooms left.
+        self.send_command({"cmd": "explore_house"}, "Explore house")
 
     def start_scan(self):
         self.send_command({"cmd": "start_scan"}, "Start scan")
@@ -624,6 +709,136 @@ class RobotGUI(QWidget):
                   self.messages.toPlainText()]
         QApplication.clipboard().setText("\n".join(lines))
         self.log("Copied all text to the clipboard")
+
+    # ------------------------------------------------------------ PDF
+
+    def save_pdf(self):
+        default = f"room_plan_{datetime.now().strftime('%Y-%m-%d_%H%M')}.pdf"
+        path, _ = QFileDialog.getSaveFileName(self, "Save room plan", default,
+                                              "PDF files (*.pdf)")
+        if not path:
+            return
+        if not path.lower().endswith(".pdf"):
+            path += ".pdf"
+        self.write_plan_pdf(path)
+        self.log(f"Saved the room plan to {path}")
+
+    def write_plan_pdf(self, path):
+        """An A4 page: title, the plan (rooms, doorways, furniture, sizes) and
+        a list of the rooms."""
+        writer = QPdfWriter(path)
+        writer.setPageSize(QPageSize(QPageSize.A4))
+        writer.setPageLayout(QPageLayout(QPageSize(QPageSize.A4), QPageLayout.Portrait,
+                                         QMarginsF(15, 15, 15, 15), QPageLayout.Millimeter))
+        writer.setResolution(300)
+        writer.setTitle("Room plan")
+        width, height = writer.width(), writer.height()   # pixels inside the margins
+        px = writer.resolution() / 96.0                      # one screen pixel, in PDF pixels
+
+        painter = QPainter(writer)
+        painter.setRenderHint(QPainter.Antialiasing)
+
+        # Title and date.
+        y = 0
+        painter.setFont(QFont("Sans", 20, QFont.Bold))
+        y += painter.fontMetrics().height()
+        painter.drawText(0, y, "Room plan")
+        painter.setFont(QFont("Sans", 10))
+        y += painter.fontMetrics().height() * 1.4
+        painter.setPen(QColor("gray"))
+        painter.drawText(0, int(y), f"Made by the robot, {datetime.now().strftime('%d %B %Y, %H:%M')}")
+        painter.setPen(QColor("black"))
+        y += painter.fontMetrics().height()
+
+        # The plan: a square as wide as the page.
+        painter.setFont(QFont("Sans", 8))
+        self.paint_plan(painter, QRectF(0, y, width, width), px)
+        y += width + painter.fontMetrics().height() * 2
+
+        # The rooms, doorways and furniture as text.
+        painter.setPen(QColor("black"))
+        painter.setFont(QFont("Sans", 11, QFont.Bold))
+        painter.drawText(0, int(y), "Rooms")
+        painter.setFont(QFont("Sans", 10))
+        line = painter.fontMetrics().height() * 1.3
+        for room in sorted(self.map_rooms, key=lambda r: r.get("number", 0)):
+            y += line
+            furniture = sum(1 for f in self.map_furniture if f["room"] == room["id"])
+            text = (f"{room_name(room.get('number'))}: {describe_dimensions(room['corners'])}, "
+                    f"area {room['area']:.1f} m²")
+            if furniture:
+                text += f", {furniture} piece{'s' if furniture != 1 else ''} of furniture"
+            if not room["closed"]:
+                text += " (some walls not seen)"
+            painter.drawText(0, int(y), text)
+        y += line * 1.5
+        painter.setPen(QColor("gray"))
+        painter.drawText(0, int(y), f"{len(self.map_doorways)} doorways (green), "
+                                    f"{len(self.map_furniture)} pieces of furniture (brown). "
+                                    "Furniture is what the lidar saw, 0.5 m above the floor.")
+        painter.end()
+
+    def paint_plan(self, painter, area, px):
+        """Draw the room plan (no raw points) to fit inside `area`. px is the
+        size of one screen pixel on this painter, for line widths."""
+        rooms = [r for r in self.map_rooms if len(r["corners"]) >= 3]
+        extra = [tuple(c) for r in rooms for c in r["corners"]]
+        extra += [tuple(c) for f in self.map_furniture for c in f["corners"]]
+        extra += [tuple(d[k]) for d in self.map_doorways for k in ("start", "end")]
+        if not extra:
+            return
+        xs = [x for x, _ in extra]
+        ys = [y for _, y in extra]
+        span = max(max(xs) - min(xs), max(ys) - min(ys), 1.0)
+        margin = area.width() * 0.06
+        scale = (area.width() - 2 * margin) / span
+        centre_x, centre_y = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+
+        def to_pixel(x, y):
+            return QPointF(area.center().x() + (x - centre_x) * scale,
+                           area.center().y() - (y - centre_y) * scale)
+
+        # Rooms: pale fill and a solid outline.
+        for index, room in enumerate(rooms):
+            colour = ROOM_COLOURS[index % len(ROOM_COLOURS)]
+            fill = QColor(colour)
+            fill.setAlpha(30)
+            painter.setBrush(fill)
+            painter.setPen(QPen(QColor(60, 60, 60), 2.5 * px))
+            painter.drawPolygon(QPolygonF([to_pixel(x, y) for x, y in room["corners"]]))
+        painter.setBrush(Qt.NoBrush)
+
+        # Furniture.
+        fill = QColor(FURNITURE_COLOUR)
+        fill.setAlpha(90)
+        painter.setPen(QPen(FURNITURE_COLOUR, 1 * px))
+        painter.setBrush(fill)
+        for piece in self.map_furniture:
+            painter.drawPolygon(QPolygonF([to_pixel(x, y) for x, y in piece["corners"]]))
+        painter.setBrush(Qt.NoBrush)
+
+        # Doorways: a thick green line across the opening.
+        painter.setPen(QPen(DOORWAY_COLOUR, 5 * px, Qt.SolidLine, Qt.FlatCap))
+        for door in self.map_doorways:
+            painter.drawLine(to_pixel(*door["start"]), to_pixel(*door["end"]))
+
+        # Side lengths, and each room's name and area in the middle.
+        for index, room in enumerate(rooms):
+            self.draw_side_lengths(painter, room["corners"], to_pixel, QColor(60, 60, 60))
+            corners = room["corners"]
+            middle = to_pixel(sum(x for x, _ in corners) / len(corners),
+                              sum(y for _, y in corners) / len(corners))
+            metrics = painter.fontMetrics()
+            painter.setPen(QColor("black"))
+            for offset, text in ((-0.6, room_name(room.get("number"))), (0.6, f"{room['area']:.1f} m²")):
+                w = metrics.horizontalAdvance(text)
+                painter.drawText(middle + QPointF(-w / 2, offset * metrics.height() + metrics.ascent() / 2), text)
+
+        # Scale bar: 1 metre, bottom left.
+        painter.setPen(QPen(QColor("gray"), 2 * px))
+        start = QPointF(area.left() + margin, area.bottom() - margin / 3)
+        painter.drawLine(start, start + QPointF(scale, 0))
+        painter.drawText(start + QPointF(0, -4 * px), "1 m")
 
     def reset_robot(self):
         self.clear_map()

@@ -3,14 +3,18 @@
 #define ROOM_HH
 
 #include <vector>
+#include <limits>
+#include <algorithm>
 #include "wall.hh"
 #include "corner.hh"
 #include "room_metrics.hh"
+#include "geometry.hh"
 
 class Room
 {
 public:
-    int id = 0;
+    int id = 0;       // position in the map's list of rooms; can change
+    int number = 0;   // for people: 1, 2, 3..., kept from one update to the next
 
     std::vector<Wall> walls;
     std::vector<Corner> corners;
@@ -37,6 +41,17 @@ public:
                 return false;
         }
         return true;
+    }
+
+    // Distance from p to the nearest side of the outline, metres.
+    double distanceToOutline(const Coordinate &p) const {
+        double best = std::numeric_limits<double>::infinity();
+        for (std::size_t i = 0; i < corners.size(); ++i) {
+            const Corner &a = corners[i];
+            const Corner &b = corners[(i + 1) % corners.size()];
+            best = std::min(best, Geometry::distanceToSegment(p, {a.x, a.y}, {b.x, b.y}));
+        }
+        return best;
     }
 
     // The middle of the room (average of its corners).

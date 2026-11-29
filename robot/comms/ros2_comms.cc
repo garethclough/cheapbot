@@ -104,6 +104,7 @@ void Ros2Comms::publishMap(int coordinatesIndex, int wallsIndex, int roomIndex,
   for (const Room &room : map.rooms) {
     Json::Value r;
     r["id"] = room.id;
+    r["number"] = room.number;   // for people (from 1, kept between updates)
     r["closed"] = room.closed;
     r["area"] = room.metrics.area;
     r["perimeter"] = room.metrics.perimeter;
@@ -120,11 +121,32 @@ void Ros2Comms::publishMap(int coordinatesIndex, int wallsIndex, int roomIndex,
     d["width"] = doorway.width;
     d["roomA"] = doorway.roomA;
     d["roomB"] = doorway.roomB;
+    // The two rooms' numbers, for people (0 = not a known room).
+    auto numberOf = [&](int id) {
+      return id >= 0 && id < static_cast<int>(map.rooms.size()) ? map.rooms[id].number : 0;
+    };
+    d["numberA"] = numberOf(doorway.roomA);
+    d["numberB"] = numberOf(doorway.roomB);
     doorways.append(d);
+  }
+  Json::Value furniture(Json::arrayValue);
+  for (const Furniture &piece : map.furniture) {
+    Json::Value f;
+    f["room"] = piece.room;
+    f["roomNumber"] = piece.room >= 0 && piece.room < static_cast<int>(map.rooms.size())
+                          ? map.rooms[piece.room].number : 0;
+    f["points"] = piece.points;
+    f["width"] = piece.width;
+    f["depth"] = piece.depth;
+    f["corners"] = Json::Value(Json::arrayValue);
+    for (const Coordinate &corner : piece.corners)
+      f["corners"].append(point(corner.x, corner.y));
+    furniture.append(f);
   }
   Json::Value all;
   all["rooms"] = rooms;
   all["doorways"] = doorways;
+  all["furniture"] = furniture;
   Json::StreamWriterBuilder writer;
   writer["indentation"] = "";   // one line
   std_msgs::msg::String roomsMsg;

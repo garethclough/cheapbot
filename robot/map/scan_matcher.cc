@@ -309,8 +309,16 @@ ScanMatchResult ScanMatcher::match(
     const Scan& scan,
     const Pose& predictedPose,
     const std::vector<Coordinate>& referencePoints,
-    const std::vector<Wall>& referenceWalls) const
+    const std::vector<Wall>& referenceWalls,
+    const std::vector<double>& referenceWeights) const
 {
+    // Trust in a matched reference point (1 if no weights were given).
+    auto trust = [&](const Coordinate* referencePoint) {
+        if (referenceWeights.size() != referencePoints.size())
+            return 1.0;
+        return referenceWeights[referencePoint - referencePoints.data()];
+    };
+
     ScanMatchResult result;
     result.pose = predictedPose;
 
@@ -402,7 +410,7 @@ ScanMatchResult ScanMatcher::match(
             double distance = std::hypot(dx, dy);
 
             double weight =
-                POINT_WEIGHT * robustWeight(distance);
+                POINT_WEIGHT * trust(referencePoint) * robustWeight(distance);
 
             // X residual.
             double Jx[3] = {
@@ -478,6 +486,9 @@ ScanMatchResult ScanMatcher::match(
 
     double squaredError = 0.0;
     int correspondences = 0;
+    // Matches counted by trust, so a scan that only lines up with points
+    // seen through a doorway doesn't look like a good overlap.
+    double trustedCorrespondences = 0.0;
 
     for (const auto& originalPoint : scan.worldPoints) {
 
@@ -504,6 +515,7 @@ ScanMatchResult ScanMatcher::match(
 
             squaredError += residual * residual;
             ++correspondences;
+            trustedCorrespondences += 1.0;
 
             continue;
         }
@@ -524,6 +536,7 @@ ScanMatchResult ScanMatcher::match(
 
         squaredError += dx * dx + dy * dy;
         ++correspondences;
+        trustedCorrespondences += trust(referencePoint);
     }
 
     result.correspondences = correspondences;
@@ -535,10 +548,10 @@ ScanMatchResult ScanMatcher::match(
         std::sqrt(squaredError / correspondences);
 
     result.pose = estimate;
-    double matchedFraction =
-        static_cast<double>(correspondences) / scan.worldPoints.size();
+    result.matchedFraction =
+        trustedCorrespondences / scan.worldPoints.size();
     result.success = result.rmsError < MAX_GOOD_RMS &&
-                     matchedFraction >= MIN_MATCHED_FRACTION;
+                     result.matchedFraction >= MIN_MATCHED_FRACTION;
 
     return result;
 }

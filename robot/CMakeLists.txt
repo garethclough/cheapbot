@@ -21,8 +21,25 @@ find_package(jsoncpp REQUIRED)
 
 include_directories(${CMAKE_BINARY_DIR})
 
+# Source folders:
+#   map/    building the map from scans: walls, doorways, rooms, furniture,
+#           and the classes they use (Pose, Wall, Room, ...)
+#   comms/  talking to Gazebo (gz-transport) and the GUI (ROS 2)
+# Headers are found in any of them, so #include "map.hh" works from anywhere.
+include_directories(${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/map ${CMAKE_SOURCE_DIR}/comms)
+
+set(MAP_SOURCES
+  map/map.cc
+  map/wall_finder.cc
+  map/doorway_finder.cc
+  map/room_builder.cc
+  map/furniture_finder.cc
+  map/geometry.cc
+  map/scan_matcher.cc)
+
 if (EXISTS "${CMAKE_SOURCE_DIR}/robot.cc")
-  add_executable(robot robot.cc min_max_xy.cc ros2_comms.cc gazebo_comms.cc map.cc scan_matcher.cc)
+  add_executable(robot robot.cc min_max_xy.cc comms/ros2_comms.cc comms/gazebo_comms.cc
+    ${MAP_SOURCES})
   target_link_libraries(robot
     gz-transport::core
     rclcpp::rclcpp
@@ -32,3 +49,7 @@ if (EXISTS "${CMAKE_SOURCE_DIR}/robot.cc")
     ${diagnostic_msgs_TARGETS}
     JsonCpp::JsonCpp)
 endif()
+
+# Replays a map recording (ROBOT_RECORD_MAP) without Gazebo or ROS.
+add_executable(replay_map replay_map.cc ${MAP_SOURCES})
+

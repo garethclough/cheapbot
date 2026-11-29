@@ -9,6 +9,7 @@
 #include "room_metrics.hh"
 #include "room.hh"
 #include "doorway.hh"
+#include "furniture.hh"
 
 class MapMessage
 {
@@ -23,6 +24,7 @@ public:
     // Multi-room representation
     std::vector<Room> rooms;
     std::vector<Doorway> doorways;
+    std::vector<Furniture> furniture;
 };
 
 #endif

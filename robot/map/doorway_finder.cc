@@ -1,0 +1,269 @@
+#include "doorway_finder.hh"
+#include "geometry.hh"
+
+#include <algorithm>
+#include <cmath>
+
+namespace {
+
+// A gap in a wall is a doorway if the robot had a clear view of it from
+// somewhere it scanned: nothing in the triangle between that spot and the
+// gap's two edges. Furniture standing in front of a wall blocks the view
+// of the wall's "gap" behind it; a real doorway doesn't, whether or not
+// anything is seen beyond it (rays may go out of range).
+bool gapInClearView(const Coordinate& gapStart, const Coordinate& gapEnd,
+                    double nx, double ny, double wallOffset,
+                    const std::vector<Coordinate>& observers,
+                    const std::vector<Coordinate>& points)
+{
+    constexpr double MIN_OBSERVER_DISTANCE = 0.5;  // metres from the wall
+    // Ignore the wall's own points, but less than an inner wall's 0.2 m
+    // thickness: seen from the room on the other side, the wall's other
+    // face must still block the view.
+    constexpr double WALL_MARGIN = 0.1;
+    constexpr double EDGE_MARGIN = 0.1;            // and the gap's edges
+    constexpr int MAX_BLOCKING_POINTS = 3;
+
+    const double gx = gapEnd.x - gapStart.x;
+    const double gy = gapEnd.y - gapStart.y;
+    const double gapLength = std::hypot(gx, gy);
+    if (gapLength < 2 * EDGE_MARGIN)
+        return false;
+    const double ux = gx / gapLength, uy = gy / gapLength;
+
+    for (const Coordinate& observer : observers)
+    {
+        const double observerDistance = nx * observer.x + ny * observer.y - wallOffset;
+        if (std::fabs(observerDistance) < MIN_OBSERVER_DISTANCE)
+            continue;
+        // Pull the triangle's base off the wall towards the observer, and in
+        // from the gap's edges, so the wall's own points don't count.
+        const double towards = observerDistance > 0 ? 1.0 : -1.0;
+        const Coordinate a{gapStart.x + ux * EDGE_MARGIN + nx * towards * WALL_MARGIN,
+                           gapStart.y + uy * EDGE_MARGIN + ny * towards * WALL_MARGIN};
+        const Coordinate b{gapEnd.x - ux * EDGE_MARGIN + nx * towards * WALL_MARGIN,
+                           gapEnd.y - uy * EDGE_MARGIN + ny * towards * WALL_MARGIN};
+        int blocking = 0;
+        for (const Coordinate& p : points)
+        {
+            if (Geometry::insideTriangle(p, observer, a, b) && ++blocking >= MAX_BLOCKING_POINTS)
+                break;
+        }
+        if (blocking < MAX_BLOCKING_POINTS)
+            return true;   // clear view from here
+    }
+    return false;
+}
+
+}  // namespace
+
+std::vector<Doorway> DoorwayFinder::find(
+    const std::vector<WallGroup>& structuralCandidates,
+    const std::vector<Scan>& scans,
+    const std::vector<Coordinate>& scanOrigins)
+{
+    // 0.9 m: the robot needs ~0.7 m. Gaps behind furniture are still
+    // rejected, because no wall can be seen through them.
+    constexpr double MIN_DOORWAY_WIDTH = 0.9;
+    constexpr double MAX_DOORWAY_WIDTH = 2.6;
+    constexpr double MAX_VERTICAL_ANGLE = 10.0 * M_PI / 180.0;
+
+    std::vector<Doorway> detectedDoorways;
+
+    const std::vector<WallGroup>& groups = structuralCandidates;
+
+    // Examine each wall group as a possible doorway-bearing wall.
+    for (size_t groupIndex = 0; groupIndex < groups.size(); ++groupIndex)
+    {
+        const WallGroup& candidateGroup = groups[groupIndex];
+
+        // Only consider walls running north-south or east-west.
+        const double fromVertical =
+            std::fabs(candidateGroup.angle - M_PI / 2.0);
+        const double fromHorizontal =
+            std::min(candidateGroup.angle, M_PI - candidateGroup.angle);
+        if (fromVertical > MAX_VERTICAL_ANGLE &&
+            fromHorizontal > MAX_VERTICAL_ANGLE)
+        {
+            continue;
+        }
+
+        const double angle = candidateGroup.angle;
+
+        // Direction along the wall.
+        const double ux = std::cos(angle);
+        const double uy = std::sin(angle);
+
+        // Normal perpendicular to the wall.
+        const double nx = -uy;
+        const double ny = ux;
+
+        // Calculate the candidate wall's average offset.
+        double candidateOffset = 0.0;
+
+        for (const Wall& wall : candidateGroup.segments)
+        {
+            const double midX =
+                (wall.start.x + wall.end.x) / 2.0;
+
+            const double midY =
+                (wall.start.y + wall.end.y) / 2.0;
+
+            candidateOffset += nx * midX + ny * midY;
+        }
+
+        candidateOffset /=
+            static_cast<double>(candidateGroup.segments.size());
+
+        // Project each segment onto the wall direction.
+        struct ProjectionInterval
+        {
+            double minProjection;
+            double maxProjection;
+        };
+
+        std::vector<ProjectionInterval> intervals;
+
+        for (const Wall& wall : candidateGroup.segments)
+        {
+            const double p1 =
+                ux * wall.start.x + uy * wall.start.y;
+
+            const double p2 =
+                ux * wall.end.x + uy * wall.end.y;
+
+            intervals.push_back({
+                std::min(p1, p2),
+                std::max(p1, p2)
+            });
+        }
+
+        if (intervals.size() < 2)
+            continue;
+
+        // Sort the wall segments along the wall.
+        std::sort(
+            intervals.begin(),
+            intervals.end(),
+            [](const ProjectionInterval& a,
+               const ProjectionInterval& b)
+            {
+                return a.minProjection < b.minProjection;
+            });
+
+        // Examine the gaps between consecutive wall segments.
+        for (size_t i = 0; i + 1 < intervals.size(); ++i)
+        {
+            const ProjectionInterval& previous = intervals[i];
+            const ProjectionInterval& next = intervals[i + 1];
+
+            const double doorwayWidth =
+                next.minProjection - previous.maxProjection;
+
+            // Ignore gaps that are too small or too large.
+            if (doorwayWidth < MIN_DOORWAY_WIDTH ||
+                doorwayWidth > MAX_DOORWAY_WIDTH)
+            {
+                continue;
+            }
+
+            // The gap is a doorway if the robot had a clear view of it from
+            // somewhere it scanned: nothing between that spot and the gap.
+            // Anything (or nothing, if the rays went out of range) may be
+            // seen beyond it. Furniture in front of a wall blocks the view of
+            // the wall's "gap" behind it.
+            std::vector<Coordinate> allPoints;
+            for (const Scan& scan : scans)
+                allPoints.insert(allPoints.end(),
+                                 scan.worldPoints.begin(),
+                                 scan.worldPoints.end());
+            const Coordinate gapStart{
+                ux * previous.maxProjection + nx * candidateOffset,
+                uy * previous.maxProjection + ny * candidateOffset};
+            const Coordinate gapEnd{
+                ux * next.minProjection + nx * candidateOffset,
+                uy * next.minProjection + ny * candidateOffset};
+            if (!gapInClearView(gapStart, gapEnd, nx, ny, candidateOffset,
+                                scanOrigins, allPoints))
+                continue;
+
+            // Convert the opening's projected endpoints back
+            // into map coordinates.
+            Doorway doorway;
+
+            doorway.start.x =
+                ux * previous.maxProjection + nx * candidateOffset;
+
+            doorway.start.y =
+                uy * previous.maxProjection + ny * candidateOffset;
+
+            doorway.end.x =
+                ux * next.minProjection + nx * candidateOffset;
+
+            doorway.end.y =
+                uy * next.minProjection + ny * candidateOffset;
+
+            doorway.width = doorwayWidth;
+
+            // Room IDs remain -1 until room detection is implemented.
+            detectedDoorways.push_back(doorway);
+        }
+    }
+
+    return detectedDoorways;
+}
+
+// ------------------------------------------------------- duplicate doorways
+
+// The same doorway is often found more than once: from both faces of its
+// wall, and with different widths when part of the wall beside it was hidden
+// from one side. Two doorways are the same if they run the same way and
+// their middles are close (allowing for the wall's thickness). Of each set,
+// keep the narrowest: a wider version includes wall that was hidden.
+std::vector<Doorway> DoorwayFinder::mergeDuplicates(const std::vector<Doorway>& doorways)
+{
+    constexpr double MAX_ANGLE = 10.0 * M_PI / 180.0;
+    constexpr double MAX_ALONG = 0.8;    // metres between middles along the wall
+    constexpr double MAX_ACROSS = 0.6;   // metres across it (thickest wall 0.5 m)
+
+    std::vector<Doorway> sorted = doorways;
+    std::sort(sorted.begin(), sorted.end(),
+              [](const Doorway& a, const Doorway& b) { return a.width < b.width; });
+
+    std::vector<Doorway> merged;
+    for (const Doorway& door : sorted)
+    {
+        const double dx = door.end.x - door.start.x;
+        const double dy = door.end.y - door.start.y;
+        const double length = std::hypot(dx, dy);
+        if (length < 1e-9)
+            continue;
+        const double ux = dx / length, uy = dy / length;
+        const double mx = (door.start.x + door.end.x) / 2;
+        const double my = (door.start.y + door.end.y) / 2;
+
+        bool duplicate = false;
+        for (const Doorway& kept : merged)
+        {
+            const double kx = kept.end.x - kept.start.x;
+            const double ky = kept.end.y - kept.start.y;
+            const double keptLength = std::hypot(kx, ky);
+            // Angle between the two, ignoring which way round each runs.
+            const double cosine = std::fabs(ux * kx + uy * ky) / keptLength;
+            if (cosine < std::cos(MAX_ANGLE))
+                continue;
+            const double ox = (kept.start.x + kept.end.x) / 2 - mx;
+            const double oy = (kept.start.y + kept.end.y) / 2 - my;
+            const double along = std::fabs(ox * ux + oy * uy);
+            const double across = std::fabs(-ox * uy + oy * ux);
+            if (along <= MAX_ALONG && across <= MAX_ACROSS)
+            {
+                duplicate = true;   // a narrower copy is already kept
+                break;
+            }
+        }
+        if (!duplicate)
+            merged.push_back(door);
+    }
+    return merged;
+}

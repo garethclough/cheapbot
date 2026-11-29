@@ -13,6 +13,7 @@ struct ScanMatchResult
     Pose pose;
     int correspondences = 0;
     double rmsError = 0.0;
+    double matchedFraction = 0.0;   // share of the scan's points that matched the map
 };
 
 class ScanMatcher
@@ -22,7 +23,11 @@ ScanMatchResult match(
     const Scan& scan,
     const Pose& predictedPose,
     const std::vector<Coordinate>& referencePoints,
-    const std::vector<Wall>& referenceWalls
+    const std::vector<Wall>& referenceWalls,
+    // How much to trust each reference point (0..1, same order as
+    // referencePoints), e.g. less for points seen through a doorway. Empty:
+    // trust them all fully.
+    const std::vector<double>& referenceWeights = {}
 ) const;
 
 private:

@@ -106,12 +106,17 @@ https://gazebosim.org/docs/latest/building_robot/
 https://gazebosim.org/api/transport/15/messages.html
 
 # Run world
-# world1.sdf includes the robot from robot.sdf. Gazebo only looks for included
-# files in the folders listed in GZ_SIM_RESOURCE_PATH, so add this project folder:
-export GZ_SIM_RESOURCE_PATH=$HOME/master/cheapbot
-gz sim world1.sdf
+# Everything for Gazebo is in the gazebo folder: the robot (robot.sdf), the
+# worlds (world1-3.sdf) and the house's textures and meshes (house_assets).
+# The worlds include the robot from robot.sdf, and world3 uses house_assets.
+# Gazebo only looks for those in the folders listed in GZ_SIM_RESOURCE_PATH,
+# so add the gazebo folder:
+export GZ_SIM_RESOURCE_PATH=$HOME/master/cheapbot/gazebo
+gz sim gazebo/world3.sdf
 # To make it permanent:
-echo 'export GZ_SIM_RESOURCE_PATH=$HOME/master/cheapbot' >> ~/.bashrc
+echo 'export GZ_SIM_RESOURCE_PATH=$HOME/master/cheapbot/gazebo' >> ~/.bashrc
+# To remake world3's brick and lawn textures and meshes:
+python3 gazebo/house_assets/make_house_assets.py
 
 # Gz setup - this exposes gz command & make it permanent
 source /opt/ros/jazzy/setup.bash
@@ -126,9 +131,16 @@ gz topic -e -t /lidar
 # Fix build
 export CMAKE_PREFIX_PATH="/opt/ros/jazzy/opt/gz_transport_vendor/extra_cmake:$CMAKE_PREFIX_PATH"
 
-# Build lidar node
+# Build the robot program
+# Sources: robot/robot.cc (the program), robot/map (building the map: walls,
+# doorways, rooms, furniture), robot/comms (Gazebo and ROS 2 messages).
 cmake --build robot/build
 ./robot/build/robot
+# Record what builds the map, then replay it without Gazebo:
+ROBOT_RECORD_MAP=/tmp/map_recording.txt ./robot/build/robot
+./robot/build/replay_map /tmp/map_recording.txt > map.json
 
 # Run gui
-.venv/bin/python robot_gui.py
+# The GUI and its Python requirements are in the gui folder.
+.venv/bin/pip install -r gui/requirements.txt
+.venv/bin/python gui/robot_gui.py
