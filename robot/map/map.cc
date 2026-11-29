@@ -50,6 +50,7 @@ void Map::clear() {
     hasReference = false;
     wallDirection.reset();
     roomNumbers.clear();
+    startRoomNumbered = false;
 }
 
 void updateScanCoordinates(
@@ -77,21 +78,12 @@ void updateScanCoordinates(
     }
 }
 
-// Heading check against the house itself. Nearly all walls in a house are
-// straight and at right angles to each other, so the long walls in every scan
-// should run in the same directions (modulo 90 degrees) as those in the first
-// scan. If they're turned a few degrees, the gyro heading has drifted by that
-// much: yawFix is the turn that squares the scan up again. Unlike scan
-// matching against earlier scans (which drift with the robot), this can't
-// build up error over time.
-// Returns false (no fix) for the first scan, which sets the direction, and
-// when the scan doesn't show enough long walls that agree with each other.
-bool Map::squareToWalls(const Scan& scan, double& yawFix)
+// The direction of the long walls in one scan (see squareToWalls).
+std::optional<double> Map::wallDirectionIn(const Scan& scan)
 {
     constexpr double MIN_WALL_LENGTH = 1.0;     // metres; ignore short pieces
     constexpr double MIN_TOTAL_LENGTH = 3.0;    // metres of wall needed in all
     constexpr double MIN_AGREEMENT = 0.9;       // 1 = all walls exactly square
-    constexpr double MAX_FIX = 15.0 * M_PI / 180.0;
 
     double sumX = 0.0, sumY = 0.0, total = 0.0;
     for (const Wall& wall : WallFinder::findWalls(scan.worldPoints)) {
@@ -106,8 +98,27 @@ bool Map::squareToWalls(const Scan& scan, double& yawFix)
         total += wall.length;
     }
     if (total < MIN_TOTAL_LENGTH || std::hypot(sumX, sumY) / total < MIN_AGREEMENT)
+        return std::nullopt;
+    return std::atan2(sumY, sumX) / 4.0;   // -45..45 degrees
+}
+
+// Heading check against the house itself. Nearly all walls in a house are
+// straight and at right angles to each other, so the long walls in every scan
+// should run in the same directions (modulo 90 degrees) as those in the first
+// scan. If they're turned a few degrees, the gyro heading has drifted by that
+// much: yawFix is the turn that squares the scan up again. Unlike scan
+// matching against earlier scans (which drift with the robot), this can't
+// build up error over time.
+// Returns false (no fix) for the first scan, which sets the direction, and
+// when the scan doesn't show enough long walls that agree with each other.
+bool Map::squareToWalls(const Scan& scan, double& yawFix)
+{
+    constexpr double MAX_FIX = 15.0 * M_PI / 180.0;
+
+    const std::optional<double> found = wallDirectionIn(scan);
+    if (!found)
         return false;
-    double direction = std::atan2(sumY, sumX) / 4.0;   // -45..45 degrees
+    const double direction = *found;
 
     if (!wallDirection) {
         wallDirection = direction;
@@ -381,14 +392,36 @@ void Map::update()
     countScansThatSeeEachWall();
 
     const std::vector<WallGroup> wholeWalls = WallFinder::groupIntoWholeWalls(walls);
-    const std::vector<WallGroup> structuralWalls = WallFinder::structuralWalls(wholeWalls);
+    std::vector<WallGroup> structuralWalls = WallFinder::structuralWalls(wholeWalls);
 
     doorways = DoorwayFinder::mergeDuplicates(
-        DoorwayFinder::find(structuralWalls, scans, scanOrigins));
+        DoorwayFinder::find(structuralWalls, scans, scanOrigins, walls));
     weighReferencePoints();   // now that the doorways are known
 
     rooms = RoomBuilder::buildRooms(structuralWalls, scans, scanOrigins,
                                     referenceWeights, walls, doorways);
+    auto robotInARoom = [&] {
+        for (const Room& room : rooms)
+            for (const Coordinate& origin : scanOrigins)
+                if (room.contains(origin))
+                    return true;
+        return false;
+    };
+    if (frozenRooms.empty() && !robotInARoom()) {
+        // No room round where the robot has been (at most rooms seen through
+        // doorways): a new map, started in a room where furniture hides most
+        // of a wall (a wardrobe, or a sofa in front of it, say). Its other
+        // rooms aren't there to show the wall carries on, so try again
+        // letting shorter walls count. Only for the first room: once there
+        // are rooms, shorter walls would mostly be furniture fronts.
+        constexpr double FIRST_ROOM_MIN_LENGTH = 1.5;
+        structuralWalls = WallFinder::structuralWalls(wholeWalls, FIRST_ROOM_MIN_LENGTH);
+        doorways = DoorwayFinder::mergeDuplicates(
+            DoorwayFinder::find(structuralWalls, scans, scanOrigins, walls));
+        weighReferencePoints();
+        rooms = RoomBuilder::buildRooms(structuralWalls, scans, scanOrigins,
+                                        referenceWeights, walls, doorways);
+    }
     restoreFrozenRooms();
     keepRoomNumbers();
     doors = DoorFinder::find(doorways, walls, rooms);
@@ -516,14 +549,59 @@ void Map::restoreFrozenRooms()
 // room (where the robot started) is room 1.
 void Map::keepRoomNumbers()
 {
-    std::vector<int> used;
-    for (Room& room : rooms)
+    // Rooms the robot has scanned from inside are numbered first, so the
+    // room it starts in is room 1, then the others in the order it gets to
+    // them. (Rooms are only numbered in that order, not moved: their place
+    // in `rooms` is what doorways refer to.)
+    auto visited = [&](const Room& room) {
+        for (const Coordinate& origin : scanOrigins)
+            if (room.contains(origin))
+                return true;
+        return false;
+    };
+    std::vector<std::size_t> order;
+    for (std::size_t i = 0; i < rooms.size(); ++i)
+        if (visited(rooms[i]))
+            order.push_back(i);
+    const bool anyVisited = !order.empty();
+    for (std::size_t i = 0; i < rooms.size(); ++i)
+        if (!visited(rooms[i]))
+            order.push_back(i);
+    // When the start room first appears, number everything again from it.
+    if (anyVisited && !startRoomNumbered)
     {
+        roomNumbers.clear();
+        startRoomNumbered = true;
+    }
+
+    // First the rooms that contain a numbered room's middle keep that number.
+    std::vector<int> used;
+    for (std::size_t i : order)
+    {
+        Room& room = rooms[i];
         room.number = 0;
         for (const auto& [number, middle] : roomNumbers)
         {
             if (room.contains(middle) &&
                 std::find(used.begin(), used.end(), number) == used.end())
+            {
+                room.number = number;
+                used.push_back(number);
+                break;
+            }
+        }
+    }
+    // Then the others: a number whose room isn't there any more (seen at
+    // first from one spot, say, and quite different once seen properly), the
+    // lowest first; or else a new number.
+    for (std::size_t i : order)
+    {
+        Room& room = rooms[i];
+        if (room.number != 0)
+            continue;
+        for (auto& [number, middle] : roomNumbers)
+        {
+            if (std::find(used.begin(), used.end(), number) == used.end())
             {
                 room.number = number;
                 break;
@@ -535,12 +613,12 @@ void Map::keepRoomNumbers()
             roomNumbers.push_back({room.number, room.centre()});
         }
         used.push_back(room.number);
-        for (auto& [number, middle] : roomNumbers)
-        {
-            if (number == room.number)
-                middle = room.centre();   // follow the room as it's seen better
-        }
     }
+    // Follow each room's middle as it's seen better.
+    for (const Room& room : rooms)
+        for (auto& [number, middle] : roomNumbers)
+            if (number == room.number)
+                middle = room.centre();
 }
 
 // Everything update() found, for the console.

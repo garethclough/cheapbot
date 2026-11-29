@@ -64,7 +64,8 @@ enum class Mode
     SCAN_ROOM = 1,
     MOVE_AND_SCAN = 2,
     MOVE_FORWARD = 3,
-    NEXT_ROOM = 4     // driving through a doorway into an unvisited room
+    NEXT_ROOM = 4,    // driving through a doorway into an unvisited room
+    ALIGN = 5         // turning on the spot to face square on to the walls
 };
 
 // Steps of a move-and-scan request from the GUI.
@@ -142,12 +143,31 @@ int roomsExplored = 0;
 // exploration ended (shown until something else starts).
 std::string scanRoomName = "this room";
 std::string finishedStatus;
-// Extra places to scan each room from, after the scan where the robot
-// arrives: another viewpoint sees the other sides of the furniture and the
-// walls it hid.
-constexpr int EXTRA_VIEWPOINTS = 1;
-int viewpointsLeft = 0;
-bool planViewpoint(std::string &message);
+// How an exploration starts. The map's walls have to run along its axes,
+// so first turn square on to the walls, from one scan, and reset all the
+// coordinates there (LINE_UP). Then a first look round the room (LOOK), only
+// to find its middle; drive as near the middle as is clear (GO_TO_MIDDLE),
+// line up again, reset the coordinates again, and start the real map
+// (DONE).
+enum class ExploreStart { LINE_UP, LOOK, GO_TO_MIDDLE, DONE };
+ExploreStart exploreStart = ExploreStart::DONE;
+// Other places to scan the current room from, after the scan where the
+// robot arrives: they see the other sides of the furniture and the walls it
+// hid. One across the room, or, if something stands in the middle of the
+// room, spots all the way round it. Worked out once per room
+// (viewpointsPlanned), then visited in turn.
+std::deque<Coordinate> viewpointQueue;
+bool viewpointsPlanned = false;
+// The middle of the first room, as the first look found it (moved into the
+// new coordinates at the reset). From beside something in the middle, the
+// first proper scan may not show the whole room (it hides part of the far
+// wall), so the spots round it are worked out from this instead.
+std::optional<Coordinate> firstRoomMiddle;
+int viewpointRoomNumber = -1;
+std::string planViewpoints();
+bool nextViewpointTrip(std::string &message);
+bool planMiddleTrip(std::string &message);
+void startAlign();
 constexpr int MAX_EXPLORE_ROOMS = 20;
 std::mutex dataMutex;
 bool waitingForLidarData = false;
@@ -183,6 +203,9 @@ struct NextRoomTrip {
   int targetRoomNumber = -1;   // for messages: its number (from 1), -1 if not known yet
   // A trip to another spot in the same room (explore house), not a new room.
   bool viewpoint = false;
+  // The trip to the middle of the first room, before the map starts: line
+  // up with the walls on arrival instead of scanning.
+  bool middle = false;
 };
 NextRoomTrip nextRoomTrip;
 // Steps of the stop-and-scan before a doorway (see doorwayScan).
@@ -209,7 +232,12 @@ std::deque<std::pair<double, Pose>> sensorPoseHistory;
 constexpr size_t SENSOR_POSE_HISTORY_SIZE = 150;
 double lastImuTime = -1.0;
 bool haveImu = false;
-// The robot's true pose from Gazebo ("world sim" values), set by worldPoseCb.
+// The robot's true pose from Gazebo ("world sim" values), set by worldPoseCb:
+// rawWorldPose as Gazebo gives it, worldPose measured from worldOrigin (where
+// the robot was at the last reset), so it uses the same coordinates as the
+// map.
+Pose rawWorldPose;
+Pose worldOrigin;
 Pose worldPose;
 Pose correctedPose;
 Pose mapToOdom; // offset
@@ -401,9 +429,16 @@ void worldPoseCb(const gz::msgs::Pose_V &msg)
   {
     if (pose.name() == "robot")   // model name in robot.sdf
     {
-      worldPose.position.x = pose.position().x();
-      worldPose.position.y = pose.position().y();
-      worldPose.yaw = quatToYaw(pose.orientation());
+      rawWorldPose.position.x = pose.position().x();
+      rawWorldPose.position.y = pose.position().y();
+      rawWorldPose.yaw = quatToYaw(pose.orientation());
+      // Relative to worldOrigin: move, then turn by minus its heading.
+      const double dx = rawWorldPose.position.x - worldOrigin.position.x;
+      const double dy = rawWorldPose.position.y - worldOrigin.position.y;
+      const double c = std::cos(worldOrigin.yaw), s = std::sin(worldOrigin.yaw);
+      worldPose.position.x = c * dx + s * dy;
+      worldPose.position.y = -s * dx + c * dy;
+      worldPose.yaw = Pose::normalizeAngle(rawWorldPose.yaw - worldOrigin.yaw);
       haveWorldPose = true;
       // Publish when the true heading has changed enough.
       if (poseChanged(worldPose, lastPublishedWorldPose))
@@ -523,27 +558,35 @@ int main(int argc, char **argv)
   return 0;
 }
 
+// Make where the robot is now (0, 0), facing 0, in every set of coordinates:
+// the sensor, corrected and world poses all start again from here. Anything
+// held in the old coordinates (the map, the obstacles) is cleared.
+void resetCoordinates() {
+  yawOffset = rawYaw;
+  sensorPose.clear();
+  gyroTurnSinceOdom = 0.0;   // lastWheelOdom stays: only movement from now on counts
+  sensorPoseHistory.clear();
+  correctedPose.clear();
+  worldOrigin = rawWorldPose;
+  worldPose.clear();
+  mapToOdom.clear();
+  obstaclePoints.clear();
+  map.clear();
+  publishPose();
+}
+
 void resetMode() {
   mode = Mode::STOP;
   exploringHouse = false;
-  obstaclePoints.clear();
+  exploreStart = ExploreStart::DONE;
   tripReplans = 0;
   recovery = Recovery::NONE;
   finishedStatus.clear();
   doorwayScanStep = DoorwayScanStep::NONE;
   roomScan.reset();
   waitingForLidarData = false;
-  // The direction the robot faces now becomes the new 0.
-  yawOffset = rawYaw;
-  sensorPose.clear();
-  gyroTurnSinceOdom = 0.0;   // lastWheelOdom stays: only movement from now on counts
-  sensorPoseHistory.clear();
-  correctedPose.clear();
-  worldPose.clear();
-  mapToOdom.clear();
-  map.clear();
   setSpeed(0.0, 0.0);   // in case a reset arrives mid-turn
-  publishPose();
+  resetCoordinates();
 }
 
 // ---------------------------------------------------------------- commands
@@ -589,21 +632,21 @@ bool cmdExploreHouse(const Json::Value &, std::string &message)
     return false;
   }
   if (mode == Mode::SCAN_ROOM || mode == Mode::MOVE_AND_SCAN ||
-      mode == Mode::NEXT_ROOM) {
+      mode == Mode::NEXT_ROOM || mode == Mode::ALIGN) {
     message = "Busy: wait for the current scan or move to finish";
     return false;
   }
   setSpeed(0.0, 0.0);
   exploringHouse = true;
+  exploreStart = ExploreStart::LINE_UP;
+  firstRoomMiddle.reset();
   finishedStatus.clear();
-  obstaclePoints.clear();
-  scanRoomName = "room 1";   // the first room found is room 1
   roomsExplored = 0;
-  viewpointsLeft = EXTRA_VIEWPOINTS;
-  roomScan.reset();   // clearMapFirst: start a new map
+  viewpointQueue.clear();
+  viewpointsPlanned = false;
   waitingForLidarData = false;
-  mode = Mode::SCAN_ROOM;
-  message = "Exploring the house: scanning the first room";
+  startAlign();
+  message = "Exploring the house: lining up with the walls";
   return true;
 }
 
@@ -612,16 +655,30 @@ bool cmdExploreHouse(const Json::Value &, std::string &message)
 void continueExploring()
 {
   std::string plan;
-  // First, scan this room again from another spot, if there's a clear one.
-  if (viewpointsLeft > 0) {
-    viewpointsLeft--;
-    if (planViewpoint(plan)) {
+  if (exploreStart == ExploreStart::LOOK) {
+    // The first look is done: go to the middle of the room (or as near as
+    // is clear), then line up with the walls and start the map there.
+    exploreStart = ExploreStart::GO_TO_MIDDLE;
+    if (planMiddleTrip(plan)) {
       mode = Mode::NEXT_ROOM;
       tripReplans = 0;
       publishLog("Explore house: " + plan);
-      return;
+    } else {
+      publishLog("Explore house: starting from here (" + plan + ")");
+      startAlign();
     }
-    publishLog("Explore house: no second spot to scan from (" + plan + ")");
+    return;
+  }
+  // First, scan this room again from other spots, if there are clear ones.
+  if (!viewpointsPlanned) {
+    viewpointsPlanned = true;
+    publishLog("Explore house: " + planViewpoints());
+  }
+  if (nextViewpointTrip(plan)) {
+    mode = Mode::NEXT_ROOM;
+    tripReplans = 0;
+    publishLog("Explore house: " + plan);
+    return;
   }
   roomsExplored++;
   if (roomsExplored >= MAX_EXPLORE_ROOMS) {
@@ -641,7 +698,8 @@ void continueExploring()
   map.freezeRoomAt(getCurrentPose().position);
   mode = Mode::NEXT_ROOM;
   tripReplans = 0;
-  viewpointsLeft = EXTRA_VIEWPOINTS;   // for the room it's going to
+  viewpointsPlanned = false;   // for the room it's going to
+  viewpointQueue.clear();
   publishLog("Explore house: " + plan);
 }
 
@@ -672,7 +730,7 @@ bool cmdMoveAndScan(const Json::Value &request, std::string &message)
 bool cmdNextRoom(const Json::Value &, std::string &message)
 {
   if (mode == Mode::SCAN_ROOM || mode == Mode::MOVE_AND_SCAN ||
-      mode == Mode::NEXT_ROOM) {
+      mode == Mode::NEXT_ROOM || mode == Mode::ALIGN) {
     message = "Busy: wait for the current scan or move to finish";
     return false;
   }
@@ -933,6 +991,91 @@ void scanRoomLoop() {
   }
 }
 
+// ---------------------------------------------------------- clear paths
+// What's in the way when planning where to drive: every point mapped so
+// far, and anything the robot has had to stop for (obstaclePoints).
+struct Clearance {
+  // A straight leg is clear if nothing is within ROUTE of it: the lane
+  // nextRoomLoop checks while driving (half the robot's width, wheels
+  // included, plus 7 cm: 0.245 m), plus some room for steering. Points within
+  // NEAR_START of where a leg starts are ignored, as the robot may already be
+  // close to something (it can still drive away).
+  static constexpr double ROUTE = 0.3;
+  static constexpr double NEAR_START = 0.35;
+  // Room round a waypoint to turn on the spot (front corners reach 0.41 m)
+  // and keep nextRoomLoop's MIN_GAP to anything ahead (front at 0.375 m).
+  static constexpr double TURN_SPOT = 0.55;
+  // Room round a place to stop and scan.
+  static constexpr double SPOT = 0.6;
+
+  std::vector<Coordinate> obstacles;
+
+  explicit Clearance(const MapMessage &mapMessage) : obstacles(mapMessage.coordinates) {
+    obstacles.insert(obstacles.end(), obstaclePoints.begin(), obstaclePoints.end());
+  }
+
+  static double distance(const Coordinate &a, const Coordinate &b) {
+    return std::hypot(a.x - b.x, a.y - b.y);
+  }
+
+  bool legClear(const Coordinate &a, const Coordinate &b) const {
+    for (const Coordinate &p : obstacles) {
+      if (distance(p, a) < NEAR_START)
+        continue;
+      if (Geometry::distanceToSegment(p, a, b) < ROUTE)
+        return false;
+    }
+    return true;
+  }
+
+  bool clearWithin(const Coordinate &c, double radius) const {
+    for (const Coordinate &p : obstacles)
+      if (distance(p, c) < radius)
+        return false;
+    return true;
+  }
+
+  // From a to b: straight if that's clear, or round whatever's in the way
+  // via one stop off to the side. Any stop goes in `via`.
+  bool pathBetween(const Coordinate &a, const Coordinate &b, std::vector<Coordinate> &via) const {
+    via.clear();
+    if (legClear(a, b))
+      return true;
+    const double length = distance(a, b);
+    if (length < 1e-6)
+      return false;
+    const double nx = -(b.y - a.y) / length, ny = (b.x - a.x) / length;
+    for (double side : {0.6, -0.6, 1.0, -1.0, 1.5, -1.5}) {
+      for (double t : {0.5, 0.3, 0.7}) {
+        const Coordinate p{a.x + (b.x - a.x) * t + nx * side, a.y + (b.y - a.y) * t + ny * side};
+        if (clearWithin(p, TURN_SPOT) && legClear(a, p) && legClear(p, b)) {
+          via = {p};
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+};
+
+// The room containing p, or failing that the one whose outline is nearest,
+// if it's within `near` metres (in a doorway, say). nullptr if none.
+const Room *roomAt(const std::vector<Room> &rooms, const Coordinate &p, double near = 0.5)
+{
+  for (const Room &room : rooms)
+    if (room.contains(p))
+      return &room;
+  const Room *best = nullptr;
+  for (const Room &room : rooms) {
+    const double d = room.distanceToOutline(p);
+    if (d < near) {
+      near = d;
+      best = &room;
+    }
+  }
+  return best;
+}
+
 // Turn to turnTargetYaw (set by the /robot/move_and_scan service), take one
 // scan, add it to the map, then go back to MOVE_FORWARD.
 // ------------------------------------------------------------------ next room
@@ -1020,56 +1163,18 @@ bool planNextRoom(std::string &message)
     return false;
   };
 
-  // ---- What's in the way: every point mapped so far, and anything the
-  // robot has had to stop for. A straight leg is clear if none of them is
-  // within ROUTE_CLEARANCE of it: half the robot's width (wheels included)
-  // plus a margin. Points right next to where a leg starts are ignored, as
-  // the robot may already be close to something (it can still drive away).
-  constexpr double ROUTE_CLEARANCE = 0.25;
-  constexpr double NEAR_START = 0.35;
-  // Room round a destination: to turn on the spot there, and to stop short
-  // of anything ahead by more than nextRoomLoop's MIN_GAP.
-  constexpr double SPOT_CLEARANCE = 0.6;
-  std::vector<Coordinate> obstacles = mapMessage.coordinates;
-  obstacles.insert(obstacles.end(), obstaclePoints.begin(), obstaclePoints.end());
+  // ---- What's in the way (see Clearance).
+  constexpr double SPOT_CLEARANCE = Clearance::SPOT;
+  constexpr double TURN_SPOT = Clearance::TURN_SPOT;
+  const Clearance clearance(mapMessage);
   auto legClear = [&](const Coordinate &a, const Coordinate &b) {
-    for (const Coordinate &p : obstacles) {
-      if (distance(p, a) < NEAR_START)
-        continue;
-      if (Geometry::distanceToSegment(p, a, b) < ROUTE_CLEARANCE)
-        return false;
-    }
-    return true;
+    return clearance.legClear(a, b);
   };
   auto clearWithin = [&](const Coordinate &c, double radius) {
-    for (const Coordinate &p : obstacles)
-      if (distance(p, c) < radius)
-        return false;
-    return true;
+    return clearance.clearWithin(c, radius);
   };
-  // Room round a waypoint: to turn on the spot (front corners reach 0.41 m)
-  // and keep nextRoomLoop's MIN_GAP to anything ahead (front at 0.375 m).
-  constexpr double TURN_SPOT = 0.55;
-  // From a to b: straight if that's clear, or round whatever's in the way
-  // via one stop off to the side. Any stop goes in `via`.
   auto pathBetween = [&](const Coordinate &a, const Coordinate &b, std::vector<Coordinate> &via) {
-    via.clear();
-    if (legClear(a, b))
-      return true;
-    const double length = distance(a, b);
-    if (length < 1e-6)
-      return false;
-    const double nx = -(b.y - a.y) / length, ny = (b.x - a.x) / length;
-    for (double side : {0.6, -0.6, 1.0, -1.0, 1.5, -1.5}) {
-      for (double t : {0.5, 0.3, 0.7}) {
-        const Coordinate p{a.x + (b.x - a.x) * t + nx * side, a.y + (b.y - a.y) * t + ny * side};
-        if (clearWithin(p, TURN_SPOT) && legClear(a, p) && legClear(p, b)) {
-          via = {p};
-          return true;
-        }
-      }
-    }
-    return false;
+    return clearance.pathBetween(a, b, via);
   };
   // The waypoints in front of and past doorway d, leaving room `from`:
   // normally DOORWAY_CLEARANCE either side, nearer if something is there.
@@ -1291,6 +1396,7 @@ bool planNextRoom(std::string &message)
   nextRoomTrip.legScanned = false;
   nextRoomTrip.targetRoomNumber = validRoom(bestRoom) ? rooms[bestRoom].number : -1;
   nextRoomTrip.viewpoint = false;
+  nextRoomTrip.middle = false;
 
   char length[32];
   std::snprintf(length, sizeof length, "%.1f", bestTotal);
@@ -1359,69 +1465,299 @@ void correctPoseWhileDriving(double turnRate)
   }
 }
 
-// Explore house: pick another spot in the current room to scan from, as far
-// across the room from here as is clear, and set up the trip there. Spots
-// are tried from the far side towards the middle, then halfway to each
-// corner. A spot must be well away from the walls and from every point seen
-// so far (room to turn on the spot), and the straight path to it clear.
-bool planViewpoint(std::string &message)
+// ------------------------------------------------------- spots in a room
+// A place to stop and scan from in `room`: well away from its walls, with
+// room to turn on the spot.
+constexpr double SPOT_WALL_CLEARANCE = 0.7;   // metres from the room outline
+bool goodSpot(const Room &room, const Clearance &clearance, const Coordinate &c)
 {
-  constexpr double WALL_CLEARANCE = 0.7;    // metres from the room outline
-  constexpr double SPIN_CLEARANCE = 0.55;   // from any point, to turn on the spot
-  constexpr double PATH_CLEARANCE = 0.35;   // from any point, along the way
-  constexpr double MIN_MOVE = 1.2;          // nearer than this isn't worth it
+  return room.contains(c) && room.distanceToOutline(c) >= SPOT_WALL_CLEARANCE &&
+         clearance.clearWithin(c, Clearance::SPOT);
+}
+
+// Something stands in the middle of the room (a table, a plant...)?
+constexpr double MIDDLE_CHECK = 0.6;   // metres round the room's centre
+bool somethingInTheMiddle(const Room &room, const Clearance &clearance)
+{
+  return !clearance.clearWithin(room.centre(), MIDDLE_CHECK);
+}
+
+// Set up nextRoomTrip as a drive within the room to `spot`, round anything in
+// the way. False if there's no clear way there.
+bool tripWithinRoom(const Clearance &clearance, const Coordinate &here, const Coordinate &spot,
+                    int roomNumber, bool middle)
+{
+  std::vector<Coordinate> via;
+  if (!clearance.pathBetween(here, spot, via))
+    return false;
+  nextRoomTrip.waypoints = via;
+  nextRoomTrip.waypoints.push_back(spot);
+  nextRoomTrip.scanBefore.assign(nextRoomTrip.waypoints.size(), false);
+  nextRoomTrip.current = 0;
+  nextRoomTrip.legScanned = false;
+  nextRoomTrip.targetRoomNumber = roomNumber;
+  nextRoomTrip.viewpoint = true;
+  nextRoomTrip.middle = middle;
+  return true;
+}
+
+// Explore house, before the map starts: the trip to the middle of the room
+// the robot is in, or as near it as is clear and reachable. Spots are tried
+// on rings round the middle, 10 cm apart, nearest ring first; on each ring,
+// the spot nearest the robot. False (and nothing to do) if the robot is
+// there already or no spot will do.
+bool planMiddleTrip(std::string &message)
+{
+  constexpr double STEP = 0.1;
+  constexpr double MAX_RADIUS = 2.5;
+  constexpr double ALREADY_THERE = 0.2;
 
   MapMessage mapMessage = map.getMessage();
   const Coordinate here = getCurrentPose().position;
-  const Room *room = nullptr;
-  for (const Room &r : mapMessage.rooms) {
-    if (r.contains(here)) {
-      room = &r;
-      break;
-    }
-  }
+  const Room *room = roomAt(mapMessage.rooms, here);
   if (!room) {
     message = "the robot isn't inside a mapped room";
     return false;
   }
-
+  const Clearance clearance(mapMessage);
   const Coordinate centre = room->centre();
+  firstRoomMiddle = centre;
+  for (double radius = 0.0; radius <= MAX_RADIUS; radius += STEP) {
+    const int count = radius < STEP / 2 ? 1 : static_cast<int>(std::ceil(2 * M_PI * radius / STEP));
+    std::vector<Coordinate> ring;
+    for (int i = 0; i < count; ++i) {
+      const double a = 2 * M_PI * i / count;
+      const Coordinate c{centre.x + radius * std::cos(a), centre.y + radius * std::sin(a)};
+      if (goodSpot(*room, clearance, c))
+        ring.push_back(c);
+    }
+    std::sort(ring.begin(), ring.end(), [&](const Coordinate &a, const Coordinate &b) {
+      return Clearance::distance(a, here) < Clearance::distance(b, here);
+    });
+    for (const Coordinate &spot : ring) {
+      if (Clearance::distance(spot, here) < ALREADY_THERE) {
+        message = "it's already in the middle of the room";
+        return false;
+      }
+      if (!tripWithinRoom(clearance, here, spot, room->number, true))
+        continue;
+      char text[160];
+      std::snprintf(text, sizeof text,
+                    "going to the middle of the room%s: (%.1f, %.1f), %.1f m away",
+                    radius < STEP / 2 ? "" : " (as near as is clear)", spot.x, spot.y,
+                    Clearance::distance(spot, here));
+      message = text;
+      return true;
+    }
+  }
+  message = "no clear spot near the middle of the room";
+  return false;
+}
+
+// Explore house: work out the other spots to scan the current room from
+// (viewpointQueue), and say what they are.
+//  - Something in the middle of the room: spots all the way round it, a
+//    quarter turn apart round the room's centre, starting from where the
+//    robot is, each as near the middle as is clear.
+//  - Otherwise one spot, as far across the room from here as is clear
+//    (tried from the far side towards the middle, then halfway to each
+//    corner).
+std::string planViewpoints()
+{
+  constexpr double MIN_MOVE = 1.2;   // nearer than this to a scan isn't worth it
+  viewpointQueue.clear();
+  MapMessage mapMessage = map.getMessage();
+  const Coordinate here = getCurrentPose().position;
+  const Clearance clearance(mapMessage);
+  const Room *room = roomAt(mapMessage.rooms, here);
+  // Spots a quarter turn apart round `centre`, from `from` metres out, each
+  // as near the centre as is clear. Starts a quarter turn on from where the
+  // robot is, or (aroundHere) right next to it.
+  auto spotsRound = [&](const Coordinate &centre, double from, bool aroundHere,
+                        const std::function<bool(const Coordinate &)> &good) {
+    constexpr int SIDES = 4;
+    constexpr double TO = 3.0, STEP = 0.1;   // metres from the centre
+    constexpr double SAME_SPOT = 0.6;
+    const double start = aroundHere ? 0.0 : std::atan2(here.y - centre.y, here.x - centre.x);
+    for (int k = aroundHere ? 0 : 1; k < SIDES; ++k) {
+      const double a = start + k * 2 * M_PI / SIDES;
+      for (double d = from; d <= TO; d += STEP) {
+        const Coordinate c{centre.x + d * std::cos(a), centre.y + d * std::sin(a)};
+        if (good(c)) {
+          if (Clearance::distance(c, here) >= SAME_SPOT)
+            viewpointQueue.push_back(c);
+          break;
+        }
+      }
+    }
+  };
+  auto clearSpot = [&](const Coordinate &c) { return clearance.clearWithin(c, Clearance::SPOT); };
+  auto count = [&] {
+    return std::to_string(viewpointQueue.size()) + " more spot" +
+           (viewpointQueue.size() == 1 ? "" : "s");
+  };
+
+  if (!room) {
+    // No room made out yet. In the first room, the spots round its middle
+    // as the first look found it; otherwise spots round the robot.
+    viewpointRoomNumber = 1;
+    if (firstRoomMiddle && roomsExplored == 0) {
+      spotsRound(*firstRoomMiddle, 0.5, false, clearSpot);
+      return "the room isn't clear from here yet: scanning it from " + count() +
+             " round its middle";
+    }
+    spotsRound(here, 1.0, true, clearSpot);
+    return "no room made out from here yet: scanning from " + count() + " round about";
+  }
+
+  viewpointRoomNumber = room->number;
+  const Coordinate centre = room->centre();
+  const std::string label = roomLabel(room->number);
+  auto good = [&](const Coordinate &c) { return goodSpot(*room, clearance, c); };
+
+  if (somethingInTheMiddle(*room, clearance)) {
+    spotsRound(centre, 0.5, false, good);
+    return "something in the middle of " + label + ": scanning it from " + count() +
+           " round it";
+  }
+
   std::vector<Coordinate> candidates;
   for (double t : {1.0, 0.75, 0.5, 0.25, 0.0})
     candidates.push_back({centre.x + t * (centre.x - here.x), centre.y + t * (centre.y - here.y)});
   for (const Corner &corner : room->corners)
     candidates.push_back({(centre.x + corner.x) / 2, (centre.y + corner.y) / 2});
-
   for (const Coordinate &spot : candidates) {
-    if (!room->contains(spot) || room->distanceToOutline(spot) < WALL_CLEARANCE)
-      continue;
-    if (std::hypot(spot.x - here.x, spot.y - here.y) < MIN_MOVE)
-      continue;
-    bool clear = true;
-    for (const Coordinate &p : mapMessage.coordinates) {
-      if (std::hypot(p.x - spot.x, p.y - spot.y) < SPIN_CLEARANCE ||
-          Geometry::distanceToSegment(p, here, spot) < PATH_CLEARANCE) {
-        clear = false;
-        break;
-      }
+    if (Clearance::distance(spot, here) >= MIN_MOVE && good(spot)) {
+      viewpointQueue.push_back(spot);
+      return "scanning " + label + " from one more spot, across the room";
     }
-    if (!clear)
-      continue;
+  }
+  return "no clear spot far enough away to scan " + label + " from again";
+}
 
-    nextRoomTrip.waypoints = {spot};
-    nextRoomTrip.scanBefore = {false};
-    nextRoomTrip.current = 0;
-    nextRoomTrip.legScanned = false;
-    nextRoomTrip.targetRoomNumber = room->number;
-    nextRoomTrip.viewpoint = true;
-    char text[96];
-    std::snprintf(text, sizeof text, "scanning room %d again from (%.1f, %.1f), %.1f m away",
-                  room->number, spot.x, spot.y, std::hypot(spot.x - here.x, spot.y - here.y));
+// Set off for the next spot in viewpointQueue that the robot can get to.
+// False when there are none left.
+bool nextViewpointTrip(std::string &message)
+{
+  while (!viewpointQueue.empty()) {
+    const Coordinate spot = viewpointQueue.front();
+    viewpointQueue.pop_front();
+    const Coordinate here = getCurrentPose().position;
+    const Clearance clearance(map.getMessage());
+    if (!tripWithinRoom(clearance, here, spot, viewpointRoomNumber, false)) {
+      char text[96];
+      std::snprintf(text, sizeof text, "Explore house: no clear way to (%.1f, %.1f), skipping it",
+                    spot.x, spot.y);
+      publishLog(text);
+      continue;
+    }
+    char text[128];
+    std::snprintf(text, sizeof text, "scanning %s again from (%.1f, %.1f), %.1f m away",
+                  roomLabel(viewpointRoomNumber).c_str(), spot.x, spot.y,
+                  Clearance::distance(spot, here));
     message = text;
     return true;
   }
-  message = "no clear spot far enough away";
   return false;
+}
+
+// Explore house, in the middle of the first room: turn on the spot to the
+// nearest heading square on to the walls (ALIGN mode, see alignLoop).
+// When the line-up turn finished (alignLoop waits a moment after it).
+std::optional<std::chrono::steady_clock::time_point> alignStoppedAt;
+
+// Waiting for the scan that shows which way the walls run (first line-up).
+bool alignWaitingForWalls = false;
+
+// Turn to the heading nearest the robot's that's square on to walls running
+// in direction `walls`; stay as it is if that isn't known.
+void aimAtWalls(const std::optional<double> &walls)
+{
+  const double yaw = getCurrentYaw();
+  turnTargetYaw = walls ? Pose::normalizeAngle(yaw + std::remainder(*walls - yaw, M_PI / 2))
+                        : yaw;
+  publishLog(walls ? "Lining up square to the walls: turning to " +
+                         radiansToDegreesString(turnTargetYaw)
+                   : std::string("Can't see which way the walls run; starting as it is"));
+}
+
+void startAlign()
+{
+  setSpeed(0.0, 0.0);
+  alignStoppedAt.reset();
+  cancelDrivingScan();
+  mode = Mode::ALIGN;
+  if (exploreStart == ExploreStart::LINE_UP) {
+    // No map to go by (or one in old coordinates): take a scan to see
+    // which way the walls run.
+    alignWaitingForWalls = true;
+    waitingForLidarData = true;
+    publishLog("Taking a scan to see which way the walls run");
+    return;
+  }
+  alignWaitingForWalls = false;
+  aimAtWalls(map.getWallDirection());
+}
+
+// Lined up: reset every set of coordinates to here, so the map's axes run
+// along the walls. Then either the first look round the room (to find its
+// middle), or, in the middle, start the map with a proper scan of room 1.
+void startFromHere()
+{
+  if (firstRoomMiddle) {
+    // Where it is from here, in the coordinates about to start: the robot
+    // becomes (0, 0), facing along x.
+    const Pose &pose = getCurrentPose();
+    const double dx = firstRoomMiddle->x - pose.position.x;
+    const double dy = firstRoomMiddle->y - pose.position.y;
+    const double c = std::cos(pose.yaw), s = std::sin(pose.yaw);
+    firstRoomMiddle = Coordinate{c * dx + s * dy, -s * dx + c * dy};
+  }
+  resetCoordinates();
+  roomScan.reset();   // clearMapFirst
+  waitingForLidarData = false;
+  mode = Mode::SCAN_ROOM;
+  if (exploreStart == ExploreStart::LINE_UP) {
+    exploreStart = ExploreStart::LOOK;
+    scanRoomName = "this room (a first look, to find its middle)";
+    publishLog("Explore house: lined up with the walls; coordinates reset. "
+               "A first look round the room, to find its middle");
+    return;
+  }
+  exploreStart = ExploreStart::DONE;
+  scanRoomName = "room 1";
+  publishLog("Explore house: lined up with the walls in the middle of the room; "
+             "coordinates reset to (0, 0), starting the map from here");
+}
+
+void alignLoop()
+{
+  constexpr auto SETTLE_TIME = std::chrono::milliseconds(500);
+  if (alignWaitingForWalls) {
+    if (waitingForLidarData)
+      return;   // lidarCb hasn't delivered it yet
+    alignWaitingForWalls = false;
+    aimAtWalls(Map::wallDirectionIn(buildScan(latestLidarData.getMessage(), getCurrentPose())));
+    return;
+  }
+  if (alignStoppedAt) {
+    // Let it come to rest before taking this as the starting point.
+    if (std::chrono::steady_clock::now() - *alignStoppedAt >= SETTLE_TIME) {
+      alignStoppedAt.reset();
+      startFromHere();
+    }
+    return;
+  }
+  const double remaining = Pose::normalizeAngle(turnTargetYaw - getCurrentYaw());
+  if (std::fabs(remaining) < 0.003) {
+    setSpeed(0.0, 0.0);
+    alignStoppedAt = std::chrono::steady_clock::now();
+    return;
+  }
+  double speed = std::clamp(1.5 * remaining, -0.5, 0.5);
+  if (std::fabs(speed) < 0.1)
+    speed = std::copysign(0.1, speed);
+  setSpeed(0.0, speed);
 }
 
 // The stop-and-scan before a doorway (see NextRoomTrip::scanBefore): stop,
@@ -1577,9 +1913,21 @@ void replanAfterBlock()
     giveUpTrip("still blocked after " + std::to_string(MAX_REPLANS) + " new routes");
     return;
   }
+  if (nextRoomTrip.middle) {
+    // Find another way to the middle of the first room (round what's in the
+    // way, now in obstaclePoints), or failing that start from here.
+    std::string plan;
+    if (planMiddleTrip(plan)) {
+      publishLog("New way to the middle: " + plan);
+    } else {
+      publishLog("Can't get to the middle of the room (" + plan + "); starting from here");
+      startAlign();
+    }
+    return;
+  }
   if (nextRoomTrip.viewpoint) {
-    // Only a second look at this room: skip it and carry on.
-    publishLog("Can't get to the second spot; skipping it");
+    // Only another look at this room: skip it and carry on.
+    publishLog("Can't get to that spot; skipping it");
     mode = Mode::STOP;
     if (exploringHouse)
       continueExploring();
@@ -1630,15 +1978,20 @@ void nextRoomLoop()
     if (nextRoomTrip.current >= nextRoomTrip.waypoints.size()) {
       setSpeed(0.0, 0.0);
       cancelDrivingScan();
+      if (nextRoomTrip.middle) {
+        publishLog("In the middle of the room");
+        startAlign();
+        return;
+      }
       if (nextRoomTrip.viewpoint)
-        publishLog("Reached the second spot in " + roomLabel(nextRoomTrip.targetRoomNumber) +
+        publishLog("Reached another spot in " + roomLabel(nextRoomTrip.targetRoomNumber) +
                    ", scanning from here");
       else
         publishLog(nextRoomTrip.targetRoomNumber >= 0
                        ? "Arrived in " + roomLabel(nextRoomTrip.targetRoomNumber) + ", scanning it"
                        : std::string("Arrived in the next room, scanning it"));
       if (nextRoomTrip.viewpoint)
-        scanRoomName = roomLabel(nextRoomTrip.targetRoomNumber) + " from a second spot";
+        scanRoomName = roomLabel(nextRoomTrip.targetRoomNumber) + " from another spot";
       else
         scanRoomName = nextRoomTrip.targetRoomNumber >= 0 ? roomLabel(nextRoomTrip.targetRoomNumber)
                                                     : std::string("the new room");
@@ -1742,8 +2095,10 @@ std::string describeActivity()
     case Mode::NEXT_ROOM: {
       if (doorwayScanStep != DoorwayScanStep::NONE)
         return "Stopped at a doorway, scanning before crossing";
+      if (nextRoomTrip.middle)
+        return "Driving to the middle of the room, to start the map there";
       if (nextRoomTrip.viewpoint)
-        return "Driving to a second spot in " + roomLabel(nextRoomTrip.targetRoomNumber);
+        return "Driving to another spot in " + roomLabel(nextRoomTrip.targetRoomNumber);
       std::string destination = nextRoomTrip.targetRoomNumber >= 0
           ? roomLabel(nextRoomTrip.targetRoomNumber) : std::string("the next room");
       return "Driving to " + destination + " (waypoint " +
@@ -1752,6 +2107,9 @@ std::string describeActivity()
     }
     case Mode::MOVE_AND_SCAN:
       return "Turning to scan";
+    case Mode::ALIGN:
+      return alignWaitingForWalls ? std::string("Looking for the walls")
+                                  : std::string("Lining up square to the walls");
     case Mode::MOVE_FORWARD:
       return "Moving forward";
     case Mode::STOP:
@@ -1801,6 +2159,10 @@ void loop() {
         nextRoomLoop();
         break;
 
+      case Mode::ALIGN:
+        alignLoop();
+        break;
+
       case Mode::MOVE_FORWARD:
           if (justEntered)
             std::cout << "Moving forward..." << std::endl;
@@ -1811,4 +2173,4 @@ void loop() {
 void handleInterrupt(int signal)
 {
     running = false;
-}
+}

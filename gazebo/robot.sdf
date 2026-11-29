@@ -106,15 +106,11 @@
                     <specular>0.0 0.0 1.0 1</specular>
                 </material>
             </visual>
-            <!-- Mast up to the lidar head. Visual only. The head is smaller
-                 than the lidar's 0.08 m minimum range, so it doesn't block it. -->
-            <visual name='mast_visual'>
-                <pose>0.2 0 0.2275 0 0 0</pose>
-                <geometry><cylinder><radius>0.012</radius><length>0.33</length></cylinder></geometry>
-                <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse></material>
-            </visual>
+            <!-- The lidar head, sitting on the chassis. Visual only. It's
+                 smaller than the lidar's 0.08 m minimum range, so it doesn't
+                 block it. -->
             <visual name='lidar_head_visual'>
-                <pose>0.2 0 0.4 0 0 0</pose>
+                <pose>0.2 0 0.09 0 0 0</pose>
                 <geometry><cylinder><radius>0.035</radius><length>0.04</length></cylinder></geometry>
                 <material><ambient>0.1 0.1 0.1 1</ambient><diffuse>0.1 0.1 0.1 1</diffuse></material>
             </visual>
@@ -205,9 +201,10 @@
             <pose>0.2 0 -0.05 0 0 0</pose>
         </frame>
         <frame name="lidar_frame" attached_to='chassis'>
-            <!-- Lidar scans 0.5 m above the floor (chassis centre is at 0.1 m),
-                 on a mast, so it still looks over low furniture. -->
-            <pose>0.2 0 0.4 0 0 0</pose>
+            <!-- Lidar sits just on top of the chassis (whose top is 0.0625 m
+                 above its centre, which is 0.1 m up): it scans 0.19 m above
+                 the floor, so it sees low furniture too. -->
+            <pose>0.2 0 0.09 0 0 0</pose>
         </frame>
         <!--caster wheel-->
         <link name='caster'>

@@ -515,12 +515,11 @@ std::vector<WallGroup> WallFinder::groupIntoWholeWalls(
 }
 
 std::vector<WallGroup> WallFinder::structuralWalls(
-    const std::vector<WallGroup>& groups)
+    const std::vector<WallGroup>& groups, double minLength)
 {
     constexpr double AXIS_TOLERANCE =
         10.0 * M_PI / 180.0;
 
-    constexpr double MIN_LENGTH = 2.0;
     constexpr double SINGLE_OBSERVATION_LENGTH = 5.0;
     constexpr int MIN_OBSERVATIONS = 2;
 
@@ -571,7 +570,7 @@ std::vector<WallGroup> WallFinder::structuralWalls(
                          segment.scanObservations);
         }
 
-        if (totalLength < MIN_LENGTH)
+        if (totalLength < minLength)
             continue;
 
         // Normally require evidence from multiple scans.

@@ -55,12 +55,57 @@ bool gapInClearView(const Coordinate& gapStart, const Coordinate& gapEnd,
     return false;
 }
 
+// An open door in the gap from `from` to `to` (projections along the wall,
+// direction u, normal n, wall line at `offset`): a straight piece about a
+// door's width, hinged on the wall line within the gap, standing out at an
+// angle. If there is one, the doorway is only the part of the gap on the
+// far side of the hinge from the door (the door hides the wall it lies
+// across): `from` or `to` is moved to the hinge. True if it found one.
+bool trimToOpenDoor(double& from, double& to, double ux, double uy, double nx, double ny,
+                    double offset, const std::vector<Wall>& walls)
+{
+    constexpr double MIN_LEAF = 0.55, MAX_LEAF = 1.2;      // metres long
+    constexpr double MIN_ANGLE = 15.0 * M_PI / 180.0;      // off the wall's line
+    constexpr double HINGE_OFF_LINE = 0.12;                // metres from the line
+    constexpr double HINGE_SLACK = 0.15;                   // past the gap's ends
+    constexpr double MIN_STAND_OUT = 0.2;                  // free end off the line
+
+    for (const Wall& leaf : walls)
+    {
+        if (leaf.length < MIN_LEAF || leaf.length > MAX_LEAF)
+            continue;
+        const double dx = leaf.end.x - leaf.start.x, dy = leaf.end.y - leaf.start.y;
+        const double along = std::fabs(dx * ux + dy * uy) / leaf.length;
+        if (along > std::cos(MIN_ANGLE))
+            continue;   // runs along the wall: a piece of wall, not a door
+        for (int e = 0; e < 2; ++e)
+        {
+            const Coordinate& hinge = e == 0 ? leaf.start : leaf.end;
+            const Coordinate& free = e == 0 ? leaf.end : leaf.start;
+            const double hingeOff = std::fabs(nx * hinge.x + ny * hinge.y - offset);
+            const double freeOff = std::fabs(nx * free.x + ny * free.y - offset);
+            const double h = ux * hinge.x + uy * hinge.y;
+            const double f = ux * free.x + uy * free.y;
+            if (hingeOff > HINGE_OFF_LINE || freeOff < MIN_STAND_OUT ||
+                h < from - HINGE_SLACK || h > to + HINGE_SLACK)
+                continue;
+            if (f < h)
+                from = std::max(from, h);   // the door lies over the start end
+            else
+                to = std::min(to, h);       // over the far end
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 std::vector<Doorway> DoorwayFinder::find(
     const std::vector<WallGroup>& structuralCandidates,
     const std::vector<Scan>& scans,
-    const std::vector<Coordinate>& scanOrigins)
+    const std::vector<Coordinate>& scanOrigins,
+    const std::vector<Wall>& walls)
 {
     // 0.8 m: the robot is 0.25 m wide, so it still has room either side
     // (world3's doorways are 0.95 m between their frames). Gaps behind
@@ -158,8 +203,16 @@ std::vector<Doorway> DoorwayFinder::find(
             const ProjectionInterval& previous = intervals[i];
             const ProjectionInterval& next = intervals[i + 1];
 
-            const double doorwayWidth =
-                next.minProjection - previous.maxProjection;
+            double from = previous.maxProjection, to = next.minProjection;
+            if (trimToOpenDoor(from, to, ux, uy, nx, ny, candidateOffset, walls) &&
+                to - from < MIN_DOORWAY_WIDTH)
+            {
+                // What's left beside the door is too narrow: look at the
+                // whole gap after all.
+                from = previous.maxProjection;
+                to = next.minProjection;
+            }
+            const double doorwayWidth = to - from;
 
             // Ignore gaps that are too small or too large.
             if (doorwayWidth < MIN_DOORWAY_WIDTH ||
@@ -179,11 +232,11 @@ std::vector<Doorway> DoorwayFinder::find(
                                  scan.worldPoints.begin(),
                                  scan.worldPoints.end());
             const Coordinate gapStart{
-                ux * previous.maxProjection + nx * candidateOffset,
-                uy * previous.maxProjection + ny * candidateOffset};
+                ux * from + nx * candidateOffset,
+                uy * from + ny * candidateOffset};
             const Coordinate gapEnd{
-                ux * next.minProjection + nx * candidateOffset,
-                uy * next.minProjection + ny * candidateOffset};
+                ux * to + nx * candidateOffset,
+                uy * to + ny * candidateOffset};
             if (!gapInClearView(gapStart, gapEnd, nx, ny, candidateOffset,
                                 scanOrigins, allPoints))
                 continue;
@@ -191,18 +244,10 @@ std::vector<Doorway> DoorwayFinder::find(
             // Convert the opening's projected endpoints back
             // into map coordinates.
             Doorway doorway;
-
-            doorway.start.x =
-                ux * previous.maxProjection + nx * candidateOffset;
-
-            doorway.start.y =
-                uy * previous.maxProjection + ny * candidateOffset;
-
-            doorway.end.x =
-                ux * next.minProjection + nx * candidateOffset;
-
-            doorway.end.y =
-                uy * next.minProjection + ny * candidateOffset;
+            doorway.start.x = gapStart.x;
+            doorway.start.y = gapStart.y;
+            doorway.end.x = gapEnd.x;
+            doorway.end.y = gapEnd.y;
 
             doorway.width = doorwayWidth;
 

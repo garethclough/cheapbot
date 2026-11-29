@@ -25,7 +25,10 @@ public:
 
     // The whole walls that are the house's structure: running north-south or
     // east-west, long enough, and seen in more than one scan (or very long).
-    static std::vector<WallGroup> structuralWalls(const std::vector<WallGroup>& groups);
+    // minLength: the shortest whole wall that counts (metres).
+    static constexpr double STRUCTURAL_MIN_LENGTH = 2.0;
+    static std::vector<WallGroup> structuralWalls(const std::vector<WallGroup>& groups,
+                                                  double minLength = STRUCTURAL_MIN_LENGTH);
 
     // Where walls meet (corners within `tolerance` of both walls' ends).
     static std::vector<Corner> findCorners(const std::vector<Wall>& walls, double tolerance = 0.20);

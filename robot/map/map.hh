@@ -24,6 +24,9 @@ public:
     // How far (radians) to turn the scan so its long walls line up with the
     // house's walls. False if it can't tell. See map.cc.
     bool squareToWalls(const Scan& scan, double& yawFix);
+    // The direction (-45..45 degrees, in radians) of the long walls in one
+    // scan, if it shows enough of them at right angles to each other.
+    static std::optional<double> wallDirectionIn(const Scan& scan);
     // Where the robot really was when `scan` was taken, if the scan can tell:
     // squared to the walls, then matched (walls and points) against the map
     // so far. Unlike addScan, the map is left unchanged; for scans taken on
@@ -40,6 +43,9 @@ public:
     // Where the robot was when each scan was taken.
     const std::vector<Coordinate>& getScanOrigins() const { return scanOrigins; }
     const std::vector<Scan>& getScans() const { return scans; }
+    // The direction of the house's walls (radians, any of the four right
+    // angles), once a scan has shown it; see squareToWalls.
+    std::optional<double> getWallDirection() const { return wallDirection; }
     // Record everything that builds the map (each scan as stored, room
     // freezes, clears) to a text file, so a run can be replayed offline
     // (tools/replay_map). Empty = don't record.
@@ -89,6 +95,9 @@ private:
     // Each room number given out so far, and where that room's middle was
     // last seen (see keepRoomNumbers).
     std::vector<std::pair<int, Coordinate>> roomNumbers;
+    // The room the robot started in has been numbered (it's room 1). Until
+    // then, rooms seen through doorways only have numbers for now.
+    bool startRoomNumbered = false;
     void printDetails(const std::vector<WallGroup>& wholeWalls,
                       const std::vector<WallGroup>& structuralWalls) const;
 };

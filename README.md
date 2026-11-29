@@ -138,10 +138,21 @@ bottom left of the Gazebo window, or the robot won't move.
 .venv/bin/python gui/robot_gui.py
 ```
 
-Then press **Explore House** in the GUI. The robot scans the room it's in,
-drives to each room in turn and scans it, and the status bar shows what it's
-doing. When it says *Finished exploring*, press **Save PDF** for the room
-plan.
+Then press **Explore House** in the GUI. The robot:
+
+1. takes a first look round the room it's in, to find the room's middle;
+2. drives to the middle (or as near as it can, if something is standing
+   there), turns to face square on to a wall, and makes that spot the new
+   starting point: (0, 0), facing 0°, for all three positions in the pose
+   table, so the map lines up with the walls;
+3. scans the room, then scans it again from another spot across the room,
+   or, if something stands in the middle, from spots all the way round it;
+4. drives to each other room in turn and scans it the same way.
+
+The status bar shows what it's doing. When it says *Finished exploring*,
+press **Save PDF** for the room plan. Explore House can be pressed again
+from wherever the robot ends up: it starts a new map from the middle of
+that room.
 
 To stop, press Ctrl+C in each terminal (or close the windows).
 
@@ -155,7 +166,7 @@ either order: the GUI notices when the robot program appears.
 | **Reset Robot** | Clears the map and makes the robot's current position the new starting point |
 | **Start Scan** | Scans the room the robot is in: four lidar scans, turning 90° between them |
 | **Next Room** | Drives through a doorway to the nearest room not yet visited, and scans it |
-| **Explore House** | Scans this room, then every other room, one after another, until none are left |
+| **Explore House** | Goes to the middle of this room, lines up with the walls and starts a new map there, then scans every room, one after another, until none are left |
 | **Save PDF** | Saves the room plan as a PDF (once the robot has finished exploring) |
 | **Copy all** | Copies all the text in the window to the clipboard |
 | **Use: Sensors / World sim** | Where the robot's position comes from: its own sensors (wheels, gyro and lidar, like a real robot), or Gazebo's exact position (for testing) |
@@ -164,6 +175,8 @@ either order: the GUI notices when the robot program appears.
 The pose table shows the robot's position three ways: **Sensors** (wheels and
 gyro only, which drifts), **Corrected** (after matching the lidar to the map:
 what the robot uses) and **World** (Gazebo's true position, for comparison).
+All three are measured from the starting point, which **Reset Robot** and
+**Explore House** set.
 
 ### The worlds
 
@@ -171,7 +184,7 @@ what the robot uses) and **World** (Gazebo's true position, for comparison).
 |---|---|
 | `gazebo/world1.sdf` | One empty room |
 | `gazebo/world2.sdf` | A room with furniture and a door to a second room |
-| `gazebo/world3.sdf` | A house: lounge, kitchen, bedroom and bathroom, furnished, with open doors between the rooms, windows, a front door, brick walls outside and a lawn |
+| `gazebo/world3.sdf` | A house: lounge, kitchen, bedroom and bathroom, furnished (with a big plant in the middle of the lounge), with open doors between the rooms, windows, a front door, brick walls outside and a lawn |
 
 Run a different world by giving its file to `gz sim` in terminal 1.
 

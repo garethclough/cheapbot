@@ -883,7 +883,7 @@ class RobotGUI(QWidget):
                      f"{len(self.map_furniture)} pieces of furniture (brown)."):
             painter.drawText(0, int(y), text)
             y += line
-        painter.drawText(0, int(y), "Furniture is what the lidar saw, 0.5 m above the floor.")
+        painter.drawText(0, int(y), "Furniture is what the lidar saw, 0.19 m above the floor.")
         painter.end()
 
     def paint_plan(self, painter, area, px):
