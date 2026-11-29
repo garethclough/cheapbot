@@ -14,6 +14,7 @@
 #include "pose.hh"
 #include "pose_correction.hh"
 #include "furniture.hh"
+#include "door.hh"
 
 class Map
 {
@@ -53,6 +54,7 @@ private:
     std::vector<Room> rooms;
     std::vector<Doorway> doorways;
     std::vector<Furniture> furniture;
+    std::vector<Door> doors;
     // Rooms the robot has left, and their wall pieces, kept exactly as
     // they were when it left (see freezeRoomAt).
     std::vector<Room> frozenRooms;

@@ -32,6 +32,7 @@ set(MAP_SOURCES
   map/map.cc
   map/wall_finder.cc
   map/doorway_finder.cc
+  map/door_finder.cc
   map/room_builder.cc
   map/furniture_finder.cc
   map/geometry.cc

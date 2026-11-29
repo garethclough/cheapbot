@@ -152,6 +152,21 @@ constexpr int MAX_EXPLORE_ROOMS = 20;
 std::mutex dataMutex;
 bool waitingForLidarData = false;
 LidarMessage latestLidarData;
+// The newest lidar scan, always (latestLidarData only holds scans that were
+// asked for): used to check the way ahead is clear while driving.
+LidarMessage obstacleScan;
+bool haveObstacleScan = false;
+// Lidar points the robot has had to stop for, in map coordinates. Route
+// planning keeps clear of them (as well as everything in the map). Cleared
+// by a reset or a new exploration.
+std::vector<Coordinate> obstaclePoints;
+// Times the current trip has been re-planned after finding its way blocked.
+int tripReplans = 0;
+// Backing up after finding the way blocked (see startRecovery).
+enum class Recovery { NONE, BACKING_UP };
+Recovery recovery = Recovery::NONE;
+std::chrono::steady_clock::time_point recoveryUntil;
+constexpr int MAX_REPLANS = 3;   // per trip, then it gives up
 std::atomic<bool> running{true};
 
 RoomScan roomScan;
@@ -415,6 +430,8 @@ void imuCb(const gz::msgs::IMU &_msg)
 void lidarCb(const gz::msgs::LaserScan &_msg)
 {
   std::lock_guard<std::mutex> lock(dataMutex);
+  obstacleScan.setMessage(_msg);
+  haveObstacleScan = true;
   if (!waitingForLidarData)
     return;
 
@@ -509,6 +526,9 @@ int main(int argc, char **argv)
 void resetMode() {
   mode = Mode::STOP;
   exploringHouse = false;
+  obstaclePoints.clear();
+  tripReplans = 0;
+  recovery = Recovery::NONE;
   finishedStatus.clear();
   doorwayScanStep = DoorwayScanStep::NONE;
   roomScan.reset();
@@ -576,6 +596,7 @@ bool cmdExploreHouse(const Json::Value &, std::string &message)
   setSpeed(0.0, 0.0);
   exploringHouse = true;
   finishedStatus.clear();
+  obstaclePoints.clear();
   scanRoomName = "room 1";   // the first room found is room 1
   roomsExplored = 0;
   viewpointsLeft = EXTRA_VIEWPOINTS;
@@ -596,6 +617,7 @@ void continueExploring()
     viewpointsLeft--;
     if (planViewpoint(plan)) {
       mode = Mode::NEXT_ROOM;
+      tripReplans = 0;
       publishLog("Explore house: " + plan);
       return;
     }
@@ -618,6 +640,7 @@ void continueExploring()
   }
   map.freezeRoomAt(getCurrentPose().position);
   mode = Mode::NEXT_ROOM;
+  tripReplans = 0;
   viewpointsLeft = EXTRA_VIEWPOINTS;   // for the room it's going to
   publishLog("Explore house: " + plan);
 }
@@ -660,6 +683,7 @@ bool cmdNextRoom(const Json::Value &, std::string &message)
   // The robot is leaving this room: fix its walls and outline as they are.
   map.freezeRoomAt(getCurrentPose().position);
   mode = Mode::NEXT_ROOM;
+  tripReplans = 0;
   return true;
 }
 
@@ -953,6 +977,19 @@ bool planNextRoom(std::string &message)
     }
   }
   if (currentRoom < 0) {
+    // Not quite inside any room (in a doorway, say, after backing up): use
+    // the one it's nearest, if it's close.
+    constexpr double NEAR_ROOM = 0.5;
+    double nearest = NEAR_ROOM;
+    for (const Room &room : rooms) {
+      const double d = room.distanceToOutline(start);
+      if (d < nearest) {
+        nearest = d;
+        currentRoom = room.id;
+      }
+    }
+  }
+  if (currentRoom < 0) {
     message = "The robot isn't inside a mapped room";
     return false;
   }
@@ -983,6 +1020,98 @@ bool planNextRoom(std::string &message)
     return false;
   };
 
+  // ---- What's in the way: every point mapped so far, and anything the
+  // robot has had to stop for. A straight leg is clear if none of them is
+  // within ROUTE_CLEARANCE of it: half the robot's width (wheels included)
+  // plus a margin. Points right next to where a leg starts are ignored, as
+  // the robot may already be close to something (it can still drive away).
+  constexpr double ROUTE_CLEARANCE = 0.25;
+  constexpr double NEAR_START = 0.35;
+  // Room round a destination: to turn on the spot there, and to stop short
+  // of anything ahead by more than nextRoomLoop's MIN_GAP.
+  constexpr double SPOT_CLEARANCE = 0.6;
+  std::vector<Coordinate> obstacles = mapMessage.coordinates;
+  obstacles.insert(obstacles.end(), obstaclePoints.begin(), obstaclePoints.end());
+  auto legClear = [&](const Coordinate &a, const Coordinate &b) {
+    for (const Coordinate &p : obstacles) {
+      if (distance(p, a) < NEAR_START)
+        continue;
+      if (Geometry::distanceToSegment(p, a, b) < ROUTE_CLEARANCE)
+        return false;
+    }
+    return true;
+  };
+  auto clearWithin = [&](const Coordinate &c, double radius) {
+    for (const Coordinate &p : obstacles)
+      if (distance(p, c) < radius)
+        return false;
+    return true;
+  };
+  // Room round a waypoint: to turn on the spot (front corners reach 0.41 m)
+  // and keep nextRoomLoop's MIN_GAP to anything ahead (front at 0.375 m).
+  constexpr double TURN_SPOT = 0.55;
+  // From a to b: straight if that's clear, or round whatever's in the way
+  // via one stop off to the side. Any stop goes in `via`.
+  auto pathBetween = [&](const Coordinate &a, const Coordinate &b, std::vector<Coordinate> &via) {
+    via.clear();
+    if (legClear(a, b))
+      return true;
+    const double length = distance(a, b);
+    if (length < 1e-6)
+      return false;
+    const double nx = -(b.y - a.y) / length, ny = (b.x - a.x) / length;
+    for (double side : {0.6, -0.6, 1.0, -1.0, 1.5, -1.5}) {
+      for (double t : {0.5, 0.3, 0.7}) {
+        const Coordinate p{a.x + (b.x - a.x) * t + nx * side, a.y + (b.y - a.y) * t + ny * side};
+        if (clearWithin(p, TURN_SPOT) && legClear(a, p) && legClear(p, b)) {
+          via = {p};
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  // The waypoints in front of and past doorway d, leaving room `from`:
+  // normally DOORWAY_CLEARANCE either side, nearer if something is there.
+  // Both need room to turn on the spot, and a clear line through the doorway.
+  auto chooseCrossing = [&](const Doorway &d, int from, Coordinate &approach, Coordinate &through) {
+    const Coordinate m = middleOf(d), n = outOf(d, from);
+    for (double before : {DOORWAY_CLEARANCE, 0.9, 0.7}) {
+      for (double after : {DOORWAY_CLEARANCE, 0.9, 0.7}) {
+        approach = {m.x - n.x * before, m.y - n.y * before};
+        through = {m.x + n.x * after, m.y + n.y * after};
+        if (clearWithin(approach, TURN_SPOT) && clearWithin(through, TURN_SPOT) &&
+            legClear(approach, through))
+          return true;
+      }
+    }
+    return false;
+  };
+  // Can the robot get from `at` through doorway d out of room `from`? Where
+  // it ends up is put in `through`.
+  auto crossingClear = [&](const Doorway &d, int from, const Coordinate &at, Coordinate &through) {
+    Coordinate approach;
+    std::vector<Coordinate> via;
+    return chooseCrossing(d, from, approach, through) && pathBetween(at, approach, via);
+  };
+  // A clear place to stop in a room, reachable from `at`: its middle, or
+  // failing that somewhere near it.
+  auto clearSpotIn = [&](const Room &room, const Coordinate &at, Coordinate &spot) {
+    const Coordinate c = room.centre();
+    std::vector<Coordinate> via;
+    for (const auto &[dx, dy] : std::vector<std::pair<double, double>>{
+             {0, 0}, {0.7, 0}, {-0.7, 0}, {0, 0.7}, {0, -0.7},
+             {0.7, 0.7}, {-0.7, 0.7}, {0.7, -0.7}, {-0.7, -0.7}}) {
+      const Coordinate candidate{c.x + dx, c.y + dy};
+      if (room.contains(candidate) && clearWithin(candidate, SPOT_CLEARANCE) &&
+          pathBetween(at, candidate, via)) {
+        spot = candidate;
+        return true;
+      }
+    }
+    return false;
+  };
+
   // ---- Shortest distances (Dijkstra). A node is "just through doorway i,
   // into room r", positioned at the doorway's middle. The robot starts in
   // currentRoom at `start`.
@@ -1003,10 +1132,11 @@ bool planNextRoom(std::string &message)
   auto otherSide = [&](const Doorway &d, int room) {
     return d.roomA == room ? d.roomB : d.roomA;
   };
-  // From the start: any doorway out of the current room.
+  // From the start: any doorway out of the current room it can get through.
   for (std::size_t k = 0; k < nodes.size(); ++k) {
     const Doorway &d = doorways[nodes[k].doorway];
-    if (otherSide(d, nodes[k].room) == currentRoom)
+    Coordinate through;
+    if (otherSide(d, nodes[k].room) == currentRoom && crossingClear(d, currentRoom, start, through))
       cost[k] = distance(start, middleOf(d));
   }
   for (;;) {
@@ -1017,13 +1147,19 @@ bool planNextRoom(std::string &message)
     if (best < 0)
       break;
     done[best] = true;
-    const Coordinate here = middleOf(doorways[nodes[best].doorway]);
+    const Doorway &bestDoorway = doorways[nodes[best].doorway];
+    const Coordinate here = middleOf(bestDoorway);
+    // Where the robot actually is after this crossing.
+    Coordinate past, approach;
+    chooseCrossing(bestDoorway, otherSide(bestDoorway, nodes[best].room), approach, past);
     for (std::size_t k = 0; k < nodes.size(); ++k) {
       if (done[k] || nodes[k].doorway == nodes[best].doorway)
         continue;
       const Doorway &d = doorways[nodes[k].doorway];
-      // Doorway k leads out of the room we're now in?
-      if (otherSide(d, nodes[k].room) != nodes[best].room)
+      // Doorway k leads out of the room we're now in, and the way is clear?
+      Coordinate through;
+      if (otherSide(d, nodes[k].room) != nodes[best].room ||
+          !crossingClear(d, nodes[best].room, past, through))
         continue;
       const double c = cost[best] + distance(here, middleOf(d));
       if (c < cost[k]) {
@@ -1041,10 +1177,19 @@ bool planNextRoom(std::string &message)
   int bestRoom = -1;            // the room being headed for (-1 = unmeasured)
   Coordinate bestTarget{0.0, 0.0};
 
-  auto consider = [&](int via, int inRoom, const Coordinate &from, double soFar) {
-    // A room not visited yet: its middle.
-    if (via >= 0 && !visited(inRoom)) {
-      const Coordinate target = rooms[inRoom].centre();
+  // `from` is where distances are measured from (a doorway's middle), `at`
+  // where the robot really is (past the doorway), for checking the way.
+  bool somewhereBlocked = false;   // a destination left out because the way is blocked
+  auto consider = [&](int via, int inRoom, const Coordinate &from, const Coordinate &at,
+                      double soFar) {
+    // A room not visited yet: its middle, or a clear spot near it. (The
+    // room the robot is in counts too, if it hasn't been scanned: it may
+    // have had to stop and re-plan just after getting in.)
+    Coordinate target;
+    const bool wanted = (via >= 0 || inRoom == currentRoom) && !visited(inRoom);
+    const bool reachable = wanted && clearSpotIn(rooms[inRoom], at, target);
+    somewhereBlocked = somewhereBlocked || (wanted && !reachable);
+    if (reachable) {
       const double total = soFar + distance(from, target);
       if (total < bestTotal) {
         bestTotal = total;
@@ -1067,8 +1212,14 @@ bool planNextRoom(std::string &message)
       for (const Coordinate &origin : map.getScanOrigins())
         if (distance(origin, target) < EXPLORED_RADIUS)
           explored = true;
+      Coordinate through;
+      std::vector<Coordinate> stops;
       if (explored)
         continue;
+      if (!crossingClear(d, inRoom, at, through) || !pathBetween(through, target, stops)) {
+        somewhereBlocked = true;
+        continue;
+      }
       const double total = soFar + distance(from, m) + distance(m, target);
       if (total < bestTotal) {
         bestTotal = total;
@@ -1079,14 +1230,19 @@ bool planNextRoom(std::string &message)
       }
     }
   };
-  consider(-1, currentRoom, start, 0.0);
-  for (std::size_t k = 0; k < nodes.size(); ++k)
-    if (cost[k] < INF)
-      consider(static_cast<int>(k), nodes[k].room,
-               middleOf(doorways[nodes[k].doorway]), cost[k]);
+  consider(-1, currentRoom, start, start, 0.0);
+  for (std::size_t k = 0; k < nodes.size(); ++k) {
+    if (cost[k] < INF) {
+      const Doorway &d = doorways[nodes[k].doorway];
+      Coordinate approach, through;
+      chooseCrossing(d, otherSide(d, nodes[k].room), approach, through);
+      consider(static_cast<int>(k), nodes[k].room, middleOf(d), through, cost[k]);
+    }
+  }
 
   if (bestTotal == INF) {
-    message = "No rooms left to visit";
+    message = somewhereBlocked ? "No rooms left that the robot can get to"
+                               : "No rooms left to visit";
     return false;
   }
 
@@ -1105,17 +1261,30 @@ bool planNextRoom(std::string &message)
   nextRoomTrip.waypoints.clear();
   nextRoomTrip.scanBefore.clear();
   std::string route = "Room " + std::to_string(rooms[currentRoom].number);
+  Coordinate at = start;
+  std::vector<Coordinate> via;
+  auto addStops = [&](const std::vector<Coordinate> &stops) {
+    for (const Coordinate &stop : stops) {
+      nextRoomTrip.waypoints.push_back(stop);
+      nextRoomTrip.scanBefore.push_back(false);
+    }
+  };
   for (const auto &[doorwayIndex, fromRoom] : crossings) {
     const Doorway &d = doorways[doorwayIndex];
-    const Coordinate m = middleOf(d);
-    const Coordinate n = outOf(d, fromRoom);
-    nextRoomTrip.waypoints.push_back({m.x - n.x * DOORWAY_CLEARANCE, m.y - n.y * DOORWAY_CLEARANCE});
+    Coordinate approach, through;
+    chooseCrossing(d, fromRoom, approach, through);
+    pathBetween(at, approach, via);
+    addStops(via);                                  // round anything in the way
+    nextRoomTrip.waypoints.push_back(approach);
     nextRoomTrip.scanBefore.push_back(false);
-    nextRoomTrip.waypoints.push_back({m.x + n.x * DOORWAY_CLEARANCE, m.y + n.y * DOORWAY_CLEARANCE});
+    nextRoomTrip.waypoints.push_back(through);
     nextRoomTrip.scanBefore.push_back(true);   // scan before crossing
+    at = through;
     const int into = otherSide(d, fromRoom);
     route += validRoom(into) ? " -> " + roomLabel(rooms[into].number) : std::string(" -> unexplored room");
   }
+  pathBetween(at, bestTarget, via);
+  addStops(via);
   nextRoomTrip.waypoints.push_back(bestTarget);
   nextRoomTrip.scanBefore.push_back(false);
   nextRoomTrip.current = 0;
@@ -1289,14 +1458,159 @@ void doorwayScan()
   }
 }
 
+// ---------------------------------------------------------- the way ahead
+// The robot's size, from the point its pose is given for (between the
+// wheels): it reaches 0.375 m forward and 0.175 m to each side (the wheels).
+// See robot.sdf.
+constexpr double ROBOT_FRONT = 0.375;
+constexpr double ROBOT_HALF_WIDTH = 0.175;
+
+// Lidar point i of the newest scan in the robot's frame (x forward, y left),
+// or false if it's not a real hit. `touching` is set for a reading too close
+// for the lidar to measure: something right against the robot's front.
+bool lidarPoint(const gz::msgs::LaserScan &msg, int i, double &x, double &y, bool &touching)
+{
+  const double angle = msg.angle_min() + i * msg.angle_step();
+  const double r = msg.ranges(i);
+  touching = (r < msg.range_min()) && !std::isnan(r);   // includes -inf
+  if (!std::isfinite(r) || r < msg.range_min() || r > msg.range_max())
+    return false;
+  x = LIDAR_OFFSET_X + r * std::cos(angle);
+  y = r * std::sin(angle);
+  return true;
+}
+
+// How far the robot can drive straight on before hitting something the
+// lidar sees (metres from its front; 0 if something is touching it). Points
+// in the way within `lookAhead` are added to `blocking`, in map coordinates.
+double clearDistanceAhead(double lookAhead, std::vector<Coordinate> &blocking)
+{
+  constexpr double SIDE_MARGIN = 0.07;                        // metres either side
+  constexpr double TOUCHING_ANGLE = 25.0 * M_PI / 180.0;     // straight ahead
+  if (!haveObstacleScan)
+    return std::numeric_limits<double>::infinity();
+  const gz::msgs::LaserScan &msg = obstacleScan.getMessage();
+  const Pose &pose = getCurrentPose();
+  const double c = std::cos(pose.yaw), s = std::sin(pose.yaw);
+  double nearest = std::numeric_limits<double>::infinity();
+  for (int i = 0; i < msg.ranges_size(); ++i) {
+    double x, y;
+    bool touching;
+    if (!lidarPoint(msg, i, x, y, touching)) {
+      if (touching && std::fabs(msg.angle_min() + i * msg.angle_step()) < TOUCHING_ANGLE)
+        nearest = 0.0;
+      continue;
+    }
+    if (x < ROBOT_FRONT - 0.05 || std::fabs(y) > ROBOT_HALF_WIDTH + SIDE_MARGIN)
+      continue;
+    const double ahead = std::max(0.0, x - ROBOT_FRONT);
+    nearest = std::min(nearest, ahead);
+    if (ahead < lookAhead)
+      blocking.push_back({pose.position.x + c * x - s * y, pose.position.y + s * x + c * y});
+  }
+  return nearest;
+}
+
+// True if something the lidar sees is close enough that the robot's front
+// corners would hit it turning on the spot. Those points go in `blocking`.
+bool tooCloseToTurn(std::vector<Coordinate> &blocking)
+{
+  constexpr double TURN_RADIUS = 0.45;   // front corners reach 0.41 m from the wheels' middle
+  if (!haveObstacleScan)
+    return false;
+  const gz::msgs::LaserScan &msg = obstacleScan.getMessage();
+  const Pose &pose = getCurrentPose();
+  const double c = std::cos(pose.yaw), s = std::sin(pose.yaw);
+  bool close = false;
+  for (int i = 0; i < msg.ranges_size(); ++i) {
+    double x, y;
+    bool touching;
+    if (!lidarPoint(msg, i, x, y, touching)) {
+      close = close || touching;
+      continue;
+    }
+    if (std::hypot(x, y) < TURN_RADIUS) {
+      close = true;
+      blocking.push_back({pose.position.x + c * x - s * y, pose.position.y + s * x + c * y});
+    }
+  }
+  return close;
+}
+
+// When the way is blocked: stop, remember what's in the way, back up a
+// little, then plan the trip again from there, round it (planNextRoom keeps
+// clear of obstaclePoints). The robot can't see behind it, so it only backs
+// up a short way, along the way it came.
+
+void startRecovery(const std::string &why, const std::vector<Coordinate> &blocking)
+{
+  constexpr auto BACK_UP_TIME = std::chrono::milliseconds(1500);   // 0.15 m at 0.1 m/s
+  constexpr std::size_t MAX_OBSTACLE_POINTS = 5000;
+  setSpeed(0.0, 0.0);
+  cancelDrivingScan();
+  obstaclePoints.insert(obstaclePoints.end(), blocking.begin(), blocking.end());
+  if (obstaclePoints.size() > MAX_OBSTACLE_POINTS)
+    obstaclePoints.erase(obstaclePoints.begin(),
+                         obstaclePoints.end() - MAX_OBSTACLE_POINTS);
+  publishLog(why + ": backing up to find another way");
+  recovery = Recovery::BACKING_UP;
+  recoveryUntil = std::chrono::steady_clock::now() + BACK_UP_TIME;
+}
+
+void giveUpTrip(const std::string &why)
+{
+  setSpeed(0.0, 0.0);
+  mode = Mode::STOP;
+  publishLog("Stopped: " + why);
+  if (exploringHouse) {
+    exploringHouse = false;
+    finishedStatus = "Stuck: " + why;
+  }
+}
+
+void replanAfterBlock()
+{
+  setSpeed(0.0, 0.0);
+  recovery = Recovery::NONE;
+  doorwayScanStep = DoorwayScanStep::NONE;
+  if (++tripReplans > MAX_REPLANS) {
+    giveUpTrip("still blocked after " + std::to_string(MAX_REPLANS) + " new routes");
+    return;
+  }
+  if (nextRoomTrip.viewpoint) {
+    // Only a second look at this room: skip it and carry on.
+    publishLog("Can't get to the second spot; skipping it");
+    mode = Mode::STOP;
+    if (exploringHouse)
+      continueExploring();
+    return;
+  }
+  std::string plan;
+  if (planNextRoom(plan))
+    publishLog("New " + plan);   // "New Route: ..."
+  else
+    giveUpTrip(plan);
+}
+
 // Drive to each waypoint in turn: turn on the spot to face it if it's more
 // than 10 degrees off, otherwise drive towards it, steering as we go.
 // At the last one, scan the new room (keeping the rooms already mapped).
+// If something is in the way, back up and find another way (see above).
 void nextRoomLoop()
 {
+  constexpr double STOP_DISTANCE = 0.3;   // metres from the front: stop if closer...
+  constexpr double MIN_GAP = 0.12;        // ...or always, if this close
   constexpr double WAYPOINT_TOLERANCE = 0.15;              // metres
   constexpr double TURN_FIRST_ANGLE = 10.0 * M_PI / 180.0; // radians
   constexpr double MAX_SPEED = 0.5;                        // m/s
+
+  if (recovery == Recovery::BACKING_UP) {
+    if (std::chrono::steady_clock::now() < recoveryUntil)
+      setSpeed(-0.1, 0.0);
+    else
+      replanAfterBlock();
+    return;
+  }
 
   if (nextRoomTrip.current >= nextRoomTrip.waypoints.size()) {
     setSpeed(0.0, 0.0);
@@ -1352,13 +1666,26 @@ void nextRoomLoop()
     return;
   }
 
+  std::vector<Coordinate> blocking;
   if (std::fabs(headingError) > TURN_FIRST_ANGLE) {
     // Face the waypoint first, turning on the spot.
+    if (tooCloseToTurn(blocking)) {
+      startRecovery("Too close to something to turn", blocking);
+      return;
+    }
     if (std::fabs(turn) < 0.1)
       turn = std::copysign(0.1, turn);
     setSpeed(0.0, turn);
     cancelDrivingScan();
   } else {
+    // Something in the way before the waypoint?
+    const double ahead = clearDistanceAhead(distance, blocking);
+    if (ahead < MIN_GAP || (ahead < STOP_DISTANCE && ahead < distance)) {
+      char why[64];
+      std::snprintf(why, sizeof why, "Something in the way %.2f m ahead", ahead);
+      startRecovery(why, blocking);
+      return;
+    }
     // Drive towards it, slowing down for the last metre or so.
     double forward = std::clamp(0.8 * distance, 0.1, MAX_SPEED);
     setSpeed(forward, turn);

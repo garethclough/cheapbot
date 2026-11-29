@@ -1,4 +1,5 @@
 #include "map.hh"
+#include "door_finder.hh"
 #include "doorway_finder.hh"
 #include "furniture_finder.hh"
 #include "geometry.hh"
@@ -16,7 +17,7 @@
 
 // The map: every scan the robot has taken, and what's been worked out from
 // them (walls, doorways, rooms, furniture). The finding itself is done by
-// WallFinder, DoorwayFinder, RoomBuilder and FurnitureFinder; the maths by
+// WallFinder, DoorwayFinder, RoomBuilder, DoorFinder and FurnitureFinder; the maths by
 // Geometry. This file adds scans (correcting the robot's pose against the
 // map), keeps rooms the robot has left fixed, and runs the steps in update().
 
@@ -44,6 +45,7 @@ void Map::clear() {
     referenceWalls.clear();
     referenceWeights.clear();
     furniture.clear();
+    doors.clear();
     room = RoomMetrics{};
     hasReference = false;
     wallDirection.reset();
@@ -389,7 +391,8 @@ void Map::update()
                                     referenceWeights, walls, doorways);
     restoreFrozenRooms();
     keepRoomNumbers();
-    furniture = FurnitureFinder::find(rooms, scans, doorways, wallDirection.value_or(0.0));
+    doors = DoorFinder::find(doorways, walls, rooms);
+    furniture = FurnitureFinder::find(rooms, scans, doorways, doors, wallDirection.value_or(0.0));
 
     // The older single-room summary: where walls meet, and the area inside.
     corners = WallFinder::findCorners(walls);
@@ -738,5 +741,6 @@ MapMessage Map::getMessage() const {
     message.rooms = rooms;
     message.doorways = doorways;
     message.furniture = furniture;
+    message.doors = doors;
     return message;
 }

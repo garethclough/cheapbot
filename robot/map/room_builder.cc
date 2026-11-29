@@ -2,6 +2,7 @@
 #include "geometry.hh"
 
 #include <algorithm>
+#include <deque>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -389,7 +390,8 @@ bool buildRoomChecked(
     const std::vector<Sighting>& sightings,
     const std::vector<Wall>& walls,
     Room& room,
-    std::vector<const WallGroup*>& furnitureFronts)
+    std::vector<const WallGroup*>& furnitureFronts,
+    std::deque<WallGroup>& extraGroups)
 {
     constexpr double ON_LINE = 0.02;          // metres: a corner on the line
     constexpr double MIN_DEPTH = 0.1;         // metres beyond the line (less: noise)
@@ -430,9 +432,10 @@ bool buildRoomChecked(
             if (cornersOnLine < 2 || hi - lo < 0.05)
                 continue;   // not one of the room's sides
 
-            // Did the robot see past it, from inside the room?
+            // Did the robot see past it, from inside the room? Keep how far
+            // past (signed, as signedDistance) each point was.
             const double seedSide = signedDistance(line, seed);
-            int beyond = 0;
+            std::vector<double> beyond;
             for (const Sighting& s : sightings)
             {
                 if (!Geometry::insideConvexPolygon(room.corners, s.from))
@@ -443,14 +446,40 @@ bool buildRoomChecked(
                 const double along = ux * s.point.x + uy * s.point.y;
                 if (along < lo + END_MARGIN || along > hi - END_MARGIN)
                     continue;
-                if (++beyond >= MIN_POINTS_BEYOND)
-                    break;
+                beyond.push_back(d);
             }
-            if (beyond < MIN_POINTS_BEYOND)
+            if (static_cast<int>(beyond.size()) < MIN_POINTS_BEYOND)
                 continue;
             std::vector<WallLine> without = lines;
             without.erase(without.begin() + i);
             Room trial;
+            if (buildRoomAround(seed, without, trial))
+            {
+                furnitureFronts.push_back(line.group);
+                lines = without;
+                room = trial;
+                changed = true;
+                continue;
+            }
+
+            // Nothing else closes the room on that side: the wall behind the
+            // furniture has only been seen in short pieces (beside it, round
+            // its ends), not enough to be one of the house's wall lines yet.
+            // Those pieces are what the robot saw past the front, so put the
+            // room's side through them instead: parallel to the front, at
+            // the far end of what was seen (most points beyond are on the
+            // wall; a few, nearer, on the furniture's ends).
+            std::sort(beyond.begin(), beyond.end(),
+                      [](double a, double b) { return std::abs(a) < std::abs(b); });
+            const double depth = beyond[beyond.size() * 8 / 10];   // signed, 80th percentile by size
+            WallGroup& behind = extraGroups.emplace_back();
+            behind.angle = line.group->angle;
+            Wall piece;
+            piece.start = {ux * lo + line.nx * (line.offset + depth), uy * lo + line.ny * (line.offset + depth)};
+            piece.end = {ux * hi + line.nx * (line.offset + depth), uy * hi + line.ny * (line.offset + depth)};
+            piece.length = hi - lo;
+            behind.segments.push_back(piece);
+            without.push_back(toWallLine(behind));
             if (buildRoomAround(seed, without, trial))
             {
                 furnitureFronts.push_back(line.group);
@@ -513,12 +542,15 @@ std::vector<Room> RoomBuilder::buildRooms(
     // of them (a worktop's front, extended, would otherwise cut through the
     // room next door), until no more are found.
     std::vector<const WallGroup*> furnitureFronts;
+    // Walls put in behind furniture (see buildRoomChecked). A deque, so the
+    // lines pointing into it stay valid as it grows.
+    std::deque<WallGroup> extraGroups;
     auto addRoomAround = [&](const Coordinate& seed) -> int {
         int existing = roomContaining(found, seed);
         if (existing >= 0)
             return existing;
         Room room;
-        if (!buildRoomChecked(seed, lines, sightings, walls, room, furnitureFronts))
+        if (!buildRoomChecked(seed, lines, sightings, walls, room, furnitureFronts, extraGroups))
             return -1;
         room.id = static_cast<int>(found.size());
         found.push_back(room);
@@ -555,13 +587,21 @@ std::vector<Room> RoomBuilder::buildRooms(
         buildAllRooms();
         if (furnitureFronts.size() == before)
             break;
-        // Take them out of the house's wall lines and build again.
+        // Take them out of the house's wall lines, put in any walls found
+        // behind them, and build again.
         std::vector<WallLine> walls;
         for (const WallLine& line : lines)
         {
             if (std::find(furnitureFronts.begin(), furnitureFronts.end(), line.group) ==
                 furnitureFronts.end())
                 walls.push_back(line);
+        }
+        for (const WallGroup& behind : extraGroups)
+        {
+            const bool already = std::any_of(walls.begin(), walls.end(),
+                [&](const WallLine& line) { return line.group == &behind; });
+            if (!already)
+                walls.push_back(toWallLine(behind));
         }
         lines = walls;
     }

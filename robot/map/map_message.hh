@@ -10,6 +10,7 @@
 #include "room.hh"
 #include "doorway.hh"
 #include "furniture.hh"
+#include "door.hh"
 
 class MapMessage
 {
@@ -25,6 +26,7 @@ public:
     std::vector<Room> rooms;
     std::vector<Doorway> doorways;
     std::vector<Furniture> furniture;
+    std::vector<Door> doors;
 };
 
 #endif

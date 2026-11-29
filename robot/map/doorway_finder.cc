@@ -62,9 +62,10 @@ std::vector<Doorway> DoorwayFinder::find(
     const std::vector<Scan>& scans,
     const std::vector<Coordinate>& scanOrigins)
 {
-    // 0.9 m: the robot needs ~0.7 m. Gaps behind furniture are still
-    // rejected, because no wall can be seen through them.
-    constexpr double MIN_DOORWAY_WIDTH = 0.9;
+    // 0.8 m: the robot is 0.25 m wide, so it still has room either side
+    // (world3's doorways are 0.95 m between their frames). Gaps behind
+    // furniture are still rejected, because no wall can be seen through them.
+    constexpr double MIN_DOORWAY_WIDTH = 0.8;
     constexpr double MAX_DOORWAY_WIDTH = 2.6;
     constexpr double MAX_VERTICAL_ANGLE = 10.0 * M_PI / 180.0;
 

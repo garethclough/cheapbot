@@ -83,6 +83,12 @@ int main(int argc, char **argv)
             std::cout << (j ? "," : "") << xy(f.corners[j].x, f.corners[j].y);
         std::cout << "]}";
     }
+    std::cout << "],\"doors\":[";
+    for (std::size_t i = 0; i < m.doors.size(); ++i) {
+        const Door &d = m.doors[i];
+        std::cout << (i ? "," : "") << "{\"hinge\":" << xy(d.hinge.x, d.hinge.y) << ",\"end\":" << xy(d.end.x, d.end.y)
+                  << ",\"doorway\":" << d.doorway << ",\"room\":" << d.room << "}";
+    }
     std::cout << "],\"points\":[";
     for (std::size_t i = 0; i < m.coordinates.size(); ++i)
         std::cout << (i ? "," : "") << xy(m.coordinates[i].x, m.coordinates[i].y);

@@ -35,18 +35,19 @@
                 <update_rate>100</update_rate>
                 <visualize>true</visualize>
                 <topic>imu</topic>
-                <!-- A cheap MEMS gyro: noisy, with a bias of about 5 deg/min
-                     (0.0015 rad/s; Gazebo picks its sign at random), so the
-                     heading drifts and the scan matcher has to correct it.
-                     A good IMU would be stddev 0.0002, bias_mean 0.0001. -->
+                <!-- An inexpensive MEMS gyro: some noise, and a bias of about
+                     2.7 deg/min (0.0008 rad/s; Gazebo picks its sign at random),
+                     so the heading drifts and the scan matcher has to correct
+                     it. A cheap one would be stddev 0.002, bias_mean 0.0015
+                     (5 deg/min); a good IMU stddev 0.0002, bias_mean 0.0001. -->
                 <imu>
                     <angular_velocity>
                         <z>
                             <noise type="gaussian">
                                 <mean>0</mean>
-                                <stddev>0.002</stddev>
-                                <bias_mean>0.0015</bias_mean>
-                                <bias_stddev>0.0003</bias_stddev>
+                                <stddev>0.001</stddev>
+                                <bias_mean>0.0008</bias_mean>
+                                <bias_stddev>0.00015</bias_stddev>
                             </noise>
                         </z>
                     </angular_velocity>

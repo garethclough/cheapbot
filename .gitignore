@@ -25,3 +25,6 @@ __pycache__/
 map.pgm
 map.yaml
 scan_map.png
+
+# Room plans saved from the GUI
+room_plan_*.pdf

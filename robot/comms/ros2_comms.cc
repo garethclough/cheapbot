@@ -143,7 +143,20 @@ void Ros2Comms::publishMap(int coordinatesIndex, int wallsIndex, int roomIndex,
       f["corners"].append(point(corner.x, corner.y));
     furniture.append(f);
   }
+  // Open doors: the leaf from hinge to free edge, and the room it opens into.
+  Json::Value doors(Json::arrayValue);
+  for (const Door &door : map.doors) {
+    Json::Value d;
+    d["hinge"] = point(door.hinge.x, door.hinge.y);
+    d["end"] = point(door.end.x, door.end.y);
+    d["doorway"] = door.doorway;
+    d["room"] = door.room;
+    d["roomNumber"] = door.room >= 0 && door.room < static_cast<int>(map.rooms.size())
+                          ? map.rooms[door.room].number : 0;
+    doors.append(d);
+  }
   Json::Value all;
+  all["doors"] = doors;
   all["rooms"] = rooms;
   all["doorways"] = doorways;
   all["furniture"] = furniture;

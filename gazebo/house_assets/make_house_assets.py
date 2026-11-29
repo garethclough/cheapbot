@@ -110,18 +110,18 @@ SKIN = 0.005                         # metres outside the wall face
 BRICK_TILE = 1.0                     # metres covered by brick.png
 
 # Outside faces of the outer walls (world3.sdf: walls 0.3 m thick, centred on
-# x = -3, x = 7, y = -2.5, y = 6.5), and their openings: (from, to, bottom, top)
+# x = -3, x = 9, y = -2.5, y = 6.5), and their openings: (from, to, bottom, top)
 # along the wall. "right" is which way is to your right, looking at the wall
 # from outside, so the texture isn't mirrored.
 walls = [
     # name,  fixed coordinate, axis along, extent, right sign, normal, openings
-    ("south", -2.65 - SKIN, "x", (-3.15, 7.15), +1, (0, -1, 0),
-     [(-1.0, 1.0, SILL, TOP), (4.3, 5.7, SILL, TOP)]),
-    ("north", 6.65 + SKIN, "x", (-3.15, 7.15), -1, (0, 1, 0),
-     [(5.0, 6.3, SILL, TOP)]),
+    ("south", -2.65 - SKIN, "x", (-3.15, 9.15), +1, (0, -1, 0),
+     [(-1.0, 1.0, SILL, TOP), (5.3, 6.7, SILL, TOP)]),
+    ("north", 6.65 + SKIN, "x", (-3.15, 9.15), -1, (0, 1, 0),
+     [(7.15, 8.45, SILL, TOP)]),
     ("west", -3.15 - SKIN, "y", (-2.65, 6.65), -1, (-1, 0, 0),
      [(-0.45, 0.45, 0.0, DOOR_HEIGHT), (3.0, 4.2, SILL, TOP)]),
-    ("east", 7.15 + SKIN, "y", (-2.65, 6.65), +1, (1, 0, 0),
+    ("east", 9.15 + SKIN, "y", (-2.65, 6.65), +1, (1, 0, 0),
      [(-1.6, 0.4, SILL, TOP), (4.2, 5.4, SILL, TOP)]),
 ]
 

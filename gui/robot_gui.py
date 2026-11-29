@@ -33,7 +33,8 @@ WALLS_TOPIC = "/robot/walls"
 #  "doorways": [{"start": [x, y], "end": [x, y], "width", "roomA", "roomB"}],
 #  "furniture": [{"room", "points", "width", "depth", "corners": [[x, y] x 4]}]}
 # Rooms also have a "number" (1, 2, ...) to show people, doorways "numberA"
-# and "numberB", furniture "roomNumber".
+# and "numberB", furniture "roomNumber". Open doors:
+#  "doors": [{"hinge": [x, y], "end": [x, y], "doorway", "room", "roomNumber"}]
 ROOMS_TOPIC = "/robot/rooms"
 LOG_TOPIC = "/robot/log"
 POSE_TOPIC = "/robot/pose"
@@ -51,6 +52,16 @@ WALL_COLOUR = QColor(230, 120, 20)   # orange
 CORNER_COLOUR = QColor(150, 60, 190)  # purple
 DOORWAY_COLOUR = QColor(30, 170, 60)  # green
 FURNITURE_COLOUR = QColor(140, 90, 40)  # brown
+DOOR_COLOUR = QColor(70, 70, 70)        # dark grey
+# A doorway is in a room's side if it's within this distance of it (metres):
+# more than a wall's thickness, as it may have been found on the far face.
+DOORWAY_MAX_OFFSET = 0.45
+# The robot's outline seen from above, in metres, in its own frame: x forward,
+# y left, (0, 0) the point its pose is given for (between the wheels). From
+# robot.sdf: chassis 0.5 m x 0.25 m, from 0.125 m behind the wheels to 0.375 m
+# in front; drawn with a pointed nose so you can see which way it faces.
+ROBOT_OUTLINE = [(-0.125, 0.125), (0.25, 0.125), (0.375, 0.0),
+                 (0.25, -0.125), (-0.125, -0.125)]
 # One colour per room, used for its shading and outline.
 ROOM_COLOURS = [QColor(150, 60, 190), QColor(31, 119, 180), QColor(200, 120, 20),
                 QColor(40, 150, 140), QColor(190, 50, 90)]
@@ -168,6 +179,7 @@ class RobotGUI(QWidget):
         self.map_rooms = []    # [{"id", "closed", "area", "perimeter", "corners"}, ...]
         self.map_doorways = [] # [{"start", "end", "width", "roomA", "roomB"}, ...]
         self.map_furniture = [] # [{"room", "points", "width", "depth", "corners"}, ...]
+        self.map_doors = []     # [{"hinge", "end", "doorway", "room", "roomNumber"}, ...]
         self.rooms_sub = ros_node.create_subscription(
             String, ROOMS_TOPIC, self.on_rooms, 10)
         self.walls_sub = ros_node.create_subscription(
@@ -289,6 +301,14 @@ class RobotGUI(QWidget):
         self.map_label.setAlignment(Qt.AlignCenter)
         self.map_info = QLabel(f"Waiting for {COORDINATES_TOPIC}...")
         self.room_info = QLabel("Rooms: --")
+        # The map as last drawn, without the robot, and the view it was drawn
+        # with (centre x, centre y, pixels per metre). The robot is drawn on a
+        # copy of it whenever it moves, so the (slow) map needn't be redrawn.
+        self.base_map = None
+        self.map_view = (0.0, 0.0, 1.0)
+        # Latest robot poses (x, y, yaw), or None until known.
+        self.robot_poses = {"corrected": None, "world": None}
+        self.robot_moved = False
         self.draw_map([])
 
         self.messages = QTextEdit()
@@ -335,6 +355,11 @@ class RobotGUI(QWidget):
         self.ros_timer = QTimer(self)
         self.ros_timer.timeout.connect(self.spin_ros)
         self.ros_timer.start(50)
+
+        # Ten times a second, redraw the robot if it has moved.
+        self.robot_timer = QTimer(self)
+        self.robot_timer.timeout.connect(self.refresh_robot)
+        self.robot_timer.start(100)
 
         # Once a second, redraw the map if new coordinates have arrived.
         self.map_timer = QTimer(self)
@@ -455,6 +480,12 @@ class RobotGUI(QWidget):
         self.heading_dial.set_yaws(sensor_yaw=msg.data[2], corrected_yaw=msg.data[5],
                                    world_yaw=msg.data[8])
 
+        # For the robot on the map (drawn by refresh_robot).
+        for key, start in (("corrected", 3), ("world", 6)):
+            pose = tuple(msg.data[start:start + 3])
+            self.robot_poses[key] = None if any(math.isnan(v) for v in pose) else pose
+        self.robot_moved = True
+
     # ------------------------------------------------------------ map
 
     def spin_ros(self):
@@ -477,7 +508,8 @@ class RobotGUI(QWidget):
         rooms = data.get("rooms", [])
         for room in rooms:
             room["corners"] = [tuple(c) for c in room.get("corners", [])]
-        self.latest_rooms = (rooms, data.get("doorways", []), data.get("furniture", []))
+        self.latest_rooms = (rooms, data.get("doorways", []), data.get("furniture", []),
+                             data.get("doors", []))
 
     def on_coordinates(self, msg):
         # Runs inside spin_once. Just keep the newest message; drawing happens
@@ -496,12 +528,12 @@ class RobotGUI(QWidget):
             self.map_walls = self.latest_walls
             self.latest_walls = None
         if self.latest_rooms is not None:
-            self.map_rooms, self.map_doorways, self.map_furniture = self.latest_rooms
+            self.map_rooms, self.map_doorways, self.map_furniture, self.map_doors = self.latest_rooms
             self.latest_rooms = None
             self.room_info.setText(self.describe_rooms())
             self.update_pdf_button()
         self.draw_map(self.map_points, self.map_walls, self.map_rooms, self.map_doorways,
-                      self.map_furniture)
+                      self.map_furniture, self.map_doors)
 
         timestamp = datetime.now().strftime("%H:%M:%S")
         self.map_info.setText(f"{len(self.map_points)} points, "
@@ -548,12 +580,41 @@ class RobotGUI(QWidget):
         for door in self.map_doorways:
             lines.append(f"Doorway {door['width']:.2f} m wide, joins "
                          f"{room_name(door.get('numberA'))} and {room_name(door.get('numberB'))}")
+        for door in self.map_doors:
+            lines.append(f"Door, open into {room_name(door.get('roomNumber'))}")
         for piece in self.map_furniture:
             lines.append(f"Furniture in {room_name(piece.get('roomNumber'))}: "
                          f"{piece['width']:.2f} m × {piece['depth']:.2f} m")
         return "\n".join(lines)
 
-    def draw_map(self, points, walls=(), rooms=(), doorways=(), furniture=()):
+    @staticmethod
+    def draw_doors(painter, doors, doorways, to_pixel, scale, px=1.0):
+        """Each open door as on a floor plan: its leaf, from the hinge to its
+        free edge, and a dashed arc for its swing back to where it shuts
+        (across the doorway, towards the doorway's far side)."""
+        for door in doors:
+            (hx, hy), (ex, ey) = door["hinge"], door["end"]
+            length = math.hypot(ex - hx, ey - hy)
+            if length < 1e-6:
+                continue
+            painter.setPen(QPen(DOOR_COLOUR, 3 * px, Qt.SolidLine, Qt.RoundCap))
+            painter.drawLine(to_pixel(hx, hy), to_pixel(ex, ey))
+            index = door.get("doorway", -1)
+            if not 0 <= index < len(doorways):
+                continue
+            far = max((doorways[index]["start"], doorways[index]["end"]),
+                      key=lambda p: math.hypot(p[0] - hx, p[1] - hy))
+            # Angles as seen on the map (y up), which is how Qt measures them.
+            open_angle = math.degrees(math.atan2(ey - hy, ex - hx))
+            shut_angle = math.degrees(math.atan2(far[1] - hy, far[0] - hx))
+            span = (shut_angle - open_angle + 180) % 360 - 180
+            radius = length * scale
+            centre = to_pixel(hx, hy)
+            painter.setPen(QPen(DOOR_COLOUR, 1 * px, Qt.DashLine))
+            painter.drawArc(QRectF(centre.x() - radius, centre.y() - radius, 2 * radius, 2 * radius),
+                            int(open_angle * 16), int(span * 16))
+
+    def draw_map(self, points, walls=(), rooms=(), doorways=(), furniture=(), doors=()):
         pixmap = QPixmap(MAP_SIZE, MAP_SIZE)
         pixmap.fill(QColor("white"))
         painter = QPainter(pixmap)
@@ -638,6 +699,9 @@ class RobotGUI(QWidget):
         for door in doorways:
             painter.drawLine(to_pixel(*door["start"]), to_pixel(*door["end"]))
 
+        # Open doors, with their swing.
+        self.draw_doors(painter, doors, doorways, to_pixel, scale)
+
         # Origin: red cross.
         origin = to_pixel(0.0, 0.0)
         painter.setPen(QPen(QColor("red"), 2))
@@ -650,6 +714,46 @@ class RobotGUI(QWidget):
         painter.drawLine(bar_start, bar_start + QPointF(scale, 0))
         painter.drawText(bar_start + QPointF(0, -4), "1 m")
 
+        painter.end()
+        self.base_map = pixmap
+        self.map_view = (centre_x, centre_y, scale)
+        self.show_map_with_robot()
+
+    def refresh_robot(self):
+        if self.robot_moved:
+            self.robot_moved = False
+            self.show_map_with_robot()
+
+    def show_map_with_robot(self):
+        """Show the map with the robot drawn where it is now: filled red where
+        the robot thinks it is (the corrected pose, which it navigates by),
+        and a green outline where Gazebo says it really is."""
+        if self.base_map is None:
+            return
+        pixmap = QPixmap(self.base_map)   # a copy, so the map underneath stays clean
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        centre_x, centre_y, scale = self.map_view
+
+        def outline(pose):
+            x, y, yaw = pose
+            c, s = math.cos(yaw), math.sin(yaw)
+            return QPolygonF([QPointF(MAP_SIZE / 2 + (x + c * px - s * py - centre_x) * scale,
+                                      MAP_SIZE / 2 - (y + s * px + c * py - centre_y) * scale)
+                              for px, py in ROBOT_OUTLINE])
+
+        world = self.robot_poses["world"]
+        if world is not None:
+            painter.setPen(QPen(WORLD_COLOUR, 2))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawPolygon(outline(world))
+        corrected = self.robot_poses["corrected"]
+        if corrected is not None:
+            fill = QColor(CORRECTED_COLOUR)
+            fill.setAlpha(170)
+            painter.setPen(QPen(CORRECTED_COLOUR.darker(150), 1.5))
+            painter.setBrush(fill)
+            painter.drawPolygon(outline(corrected))
         painter.end()
         self.map_label.setPixmap(pixmap)
 
@@ -666,6 +770,7 @@ class RobotGUI(QWidget):
         self.map_rooms = []
         self.map_doorways = []
         self.map_furniture = []
+        self.map_doors = []
         self.update_pdf_button()
         self.room_info.setText("Rooms: --")
         self.draw_map([])
@@ -773,9 +878,12 @@ class RobotGUI(QWidget):
             painter.drawText(0, int(y), text)
         y += line * 1.5
         painter.setPen(QColor("gray"))
-        painter.drawText(0, int(y), f"{len(self.map_doorways)} doorways (green), "
-                                    f"{len(self.map_furniture)} pieces of furniture (brown). "
-                                    "Furniture is what the lidar saw, 0.5 m above the floor.")
+        for text in (f"{len(self.map_doorways)} doorways (gaps in the walls, shaded green), "
+                     f"{len(self.map_doors)} with an open door (drawn with its swing).",
+                     f"{len(self.map_furniture)} pieces of furniture (brown)."):
+            painter.drawText(0, int(y), text)
+            y += line
+        painter.drawText(0, int(y), "Furniture is what the lidar saw, 0.5 m above the floor.")
         painter.end()
 
     def paint_plan(self, painter, area, px):
@@ -798,15 +906,90 @@ class RobotGUI(QWidget):
             return QPointF(area.center().x() + (x - centre_x) * scale,
                            area.center().y() - (y - centre_y) * scale)
 
-        # Rooms: pale fill and a solid outline.
+        # Which room sides each doorway is in. A doorway is found on one face
+        # of its wall; it's in a side of each room it joins: that side runs
+        # the same way, the doorway is within a wall's thickness of it, and
+        # they overlap. Gives {(room index, side index): [(t0, t1), ...]},
+        # the doorway's extent as distances along the side from its first
+        # corner, and for each doorway the ends of its gap in each side.
+        gaps = {}
+        door_ends = []   # per doorway: [(point at t0, point at t1), ...] one per side
+        for door in self.map_doorways:
+            (sx, sy), (ex, ey) = door["start"], door["end"]
+            door_length = math.hypot(ex - sx, ey - sy)
+            if door_length < 1e-6:
+                continue
+            ends = []
+            for r, room in enumerate(rooms):
+                corners = room["corners"]
+                for i in range(len(corners)):
+                    (ax, ay), (bx, by) = corners[i], corners[(i + 1) % len(corners)]
+                    side = math.hypot(bx - ax, by - ay)
+                    if side < 1e-6:
+                        continue
+                    ux, uy = (bx - ax) / side, (by - ay) / side
+                    parallel = abs(ux * (ey - sy) - uy * (ex - sx)) / door_length < math.sin(math.radians(10))
+                    mx, my = (sx + ex) / 2 - ax, (sy + ey) / 2 - ay
+                    if not parallel or abs(-uy * mx + ux * my) > DOORWAY_MAX_OFFSET:
+                        continue
+                    t0, t1 = sorted(((sx - ax) * ux + (sy - ay) * uy, (ex - ax) * ux + (ey - ay) * uy))
+                    t0, t1 = max(t0, 0.0), min(t1, side)
+                    if t1 - t0 < 0.1:
+                        continue
+                    gaps.setdefault((r, i), []).append((t0, t1))
+                    ends.append(((ax + ux * t0, ay + uy * t0), (ax + ux * t1, ay + uy * t1)))
+            door_ends.append(ends)
+
+        # Rooms: pale fill, then the outline with a gap at each doorway.
+        wall_pen = QPen(QColor(60, 60, 60), 2.5 * px, Qt.SolidLine, Qt.FlatCap)
         for index, room in enumerate(rooms):
             colour = ROOM_COLOURS[index % len(ROOM_COLOURS)]
             fill = QColor(colour)
             fill.setAlpha(30)
+            painter.setPen(Qt.NoPen)
             painter.setBrush(fill)
-            painter.setPen(QPen(QColor(60, 60, 60), 2.5 * px))
             painter.drawPolygon(QPolygonF([to_pixel(x, y) for x, y in room["corners"]]))
-        painter.setBrush(Qt.NoBrush)
+            painter.setBrush(Qt.NoBrush)
+            painter.setPen(wall_pen)
+            corners = room["corners"]
+            for i in range(len(corners)):
+                (ax, ay), (bx, by) = corners[i], corners[(i + 1) % len(corners)]
+                side = math.hypot(bx - ax, by - ay)
+                if side < 1e-6:
+                    continue
+                ux, uy = (bx - ax) / side, (by - ay) / side
+                start = 0.0
+                for t0, t1 in sorted(gaps.get((index, i), [])) + [(side, side)]:
+                    if t0 > start:
+                        painter.drawLine(to_pixel(ax + ux * start, ay + uy * start),
+                                         to_pixel(ax + ux * t0, ay + uy * t0))
+                    start = max(start, t1)
+
+        # Doorways: the opening between the two rooms, shaded green, with the
+        # wall's ends drawn across it at each side.
+        opening = QColor(DOORWAY_COLOUR)
+        opening.setAlpha(70)
+        for ends in door_ends:
+            if len(ends) >= 2:
+                # The two sides furthest apart (each room's own face of the wall).
+                (a0, a1), (b0, b1) = max(
+                    ((e, f) for e in ends for f in ends),
+                    key=lambda pair: math.hypot(pair[0][0][0] - pair[1][0][0],
+                                                pair[0][0][1] - pair[1][0][1]))
+                # Line the second side's ends up with the first's.
+                if math.hypot(b0[0] - a0[0], b0[1] - a0[1]) > math.hypot(b1[0] - a0[0], b1[1] - a0[1]):
+                    b0, b1 = b1, b0
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(opening)
+                painter.drawPolygon(QPolygonF([to_pixel(*a0), to_pixel(*a1), to_pixel(*b1), to_pixel(*b0)]))
+                painter.setBrush(Qt.NoBrush)
+                painter.setPen(wall_pen)
+                painter.drawLine(to_pixel(*a0), to_pixel(*b0))
+                painter.drawLine(to_pixel(*a1), to_pixel(*b1))
+            elif ends:
+                # Only one room known so far: mark the gap.
+                painter.setPen(QPen(DOORWAY_COLOUR, 3 * px, Qt.SolidLine, Qt.FlatCap))
+                painter.drawLine(to_pixel(*ends[0][0]), to_pixel(*ends[0][1]))
 
         # Furniture.
         fill = QColor(FURNITURE_COLOUR)
@@ -817,10 +1000,8 @@ class RobotGUI(QWidget):
             painter.drawPolygon(QPolygonF([to_pixel(x, y) for x, y in piece["corners"]]))
         painter.setBrush(Qt.NoBrush)
 
-        # Doorways: a thick green line across the opening.
-        painter.setPen(QPen(DOORWAY_COLOUR, 5 * px, Qt.SolidLine, Qt.FlatCap))
-        for door in self.map_doorways:
-            painter.drawLine(to_pixel(*door["start"]), to_pixel(*door["end"]))
+        # Open doors, with their swing.
+        self.draw_doors(painter, self.map_doors, self.map_doorways, to_pixel, scale, px)
 
         # Side lengths, and each room's name and area in the middle.
         for index, room in enumerate(rooms):

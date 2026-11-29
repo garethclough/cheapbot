@@ -1,4 +1,5 @@
 #include "furniture_finder.hh"
+#include "door_finder.hh"
 #include "geometry.hh"
 
 #include <algorithm>
@@ -14,9 +15,11 @@ std::vector<Furniture> FurnitureFinder::find(
     const std::vector<Room>& rooms,
     const std::vector<Scan>& scans,
     const std::vector<Doorway>& doorways,
+    const std::vector<Door>& doors,
     double wallDirection)
 {
     constexpr double DOORWAY_MARGIN = 0.3;   // metres around a doorway
+    constexpr double DOOR_MARGIN = 0.12;     // metres round an open door's leaf
     auto nearDoorway = [&](const Coordinate& p) {
         for (const Doorway& d : doorways) {
             if (Geometry::distanceToSegment(p, {d.start.x, d.start.y}, {d.end.x, d.end.y}) <
@@ -45,7 +48,7 @@ std::vector<Furniture> FurnitureFinder::find(
         for (const Scan& scan : scans) {
             for (const Coordinate& p : scan.worldPoints) {
                 if (room.contains(p) && room.distanceToOutline(p) > WALL_MARGIN &&
-                    !nearDoorway(p))
+                    !nearDoorway(p) && !DoorFinder::onDoor(doors, p, DOOR_MARGIN))
                     inside.push_back({c * p.x + s * p.y, -s * p.x + c * p.y});
             }
         }
