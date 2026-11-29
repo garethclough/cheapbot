@@ -3,7 +3,7 @@
 move_forward.py — drives the robot forward for a fixed duration, then stops.
 
 Run (after sourcing ROS 2 and while the simulation is running):
-    python3 move_forward.py
+    python3 scripts/move_forward.py
 """
 
 import rclpy

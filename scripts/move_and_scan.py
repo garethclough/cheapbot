@@ -12,11 +12,11 @@ Talks to Gazebo directly (gz-transport), no robot program needed:
 Run with the system python3 (the .venv lacks protobuf, which gz needs),
 with ROS sourced and the sim running (press play in Gazebo):
     source /opt/ros/jazzy/setup.bash
-    python3 move_and_scan.py                     # 4 scans: 0, 90, 180, 270 deg
-    python3 move_and_scan.py 90                  # one scan facing 90 deg
-    python3 move_and_scan.py 90 --bitmap a.png   # bitmap to another file
-    python3 move_and_scan.py -45 --out scan.csv  # also save points to CSV
-    python3 move_and_scan.py 180 --plot          # also show the points
+    python3 scripts/move_and_scan.py                     # 4 scans: 0, 90, 180, 270 deg
+    python3 scripts/move_and_scan.py 90                  # one scan facing 90 deg
+    python3 scripts/move_and_scan.py 90 --bitmap a.png   # bitmap to another file
+    python3 scripts/move_and_scan.py -45 --out scan.csv  # also save points to CSV
+    python3 scripts/move_and_scan.py 180 --plot          # also show the points
 
 Angles are the odometry heading in degrees: 0 = the direction the robot faced
 when the sim started, positive = anticlockwise (left).

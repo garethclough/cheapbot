@@ -10,7 +10,7 @@ which showed up as a "twisted" map whenever the robot was turning. world_pose
 is stamped on the same message as the ranges, so it's always in sync.
 
 Usage (with the sim already running):
-    python3 plot_lidar.py
+    python3 scripts/plot_lidar.py
 """
 import math
 import threading
