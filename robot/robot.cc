@@ -1312,16 +1312,35 @@ bool planNextRoom(std::string &message)
         continue;
       const Coordinate m = middleOf(d);
       const Coordinate n = outOf(d, inRoom);
-      const Coordinate target{m.x + n.x * UNEXPLORED_DEPTH, m.y + n.y * UNEXPLORED_DEPTH};
+      const Coordinate nominal{m.x + n.x * UNEXPLORED_DEPTH, m.y + n.y * UNEXPLORED_DEPTH};
       bool explored = false;
       for (const Coordinate &origin : map.getScanOrigins())
-        if (distance(origin, target) < EXPLORED_RADIUS)
+        if (distance(origin, nominal) < EXPLORED_RADIUS)
           explored = true;
-      Coordinate through;
-      std::vector<Coordinate> stops;
       if (explored)
         continue;
-      if (!crossingClear(d, inRoom, at, through) || !pathBetween(through, target, stops)) {
+      // Where to stop and scan: the usual distance past the doorway, or, if
+      // something is there (seen through the doorway), nearer or off to one
+      // side, as long as it's clear and the way there is too.
+      Coordinate through;
+      std::vector<Coordinate> stops;
+      bool found = false;
+      Coordinate target = nominal;
+      if (crossingClear(d, inRoom, at, through)) {
+        for (double depth : {UNEXPLORED_DEPTH, UNEXPLORED_DEPTH - 0.4, UNEXPLORED_DEPTH - 0.7}) {
+          for (double side : {0.0, 0.7, -0.7}) {
+            const Coordinate c{m.x + n.x * depth - n.y * side, m.y + n.y * depth + n.x * side};
+            if (clearWithin(c, SPOT_CLEARANCE) && pathBetween(through, c, stops)) {
+              target = c;
+              found = true;
+              break;
+            }
+          }
+          if (found)
+            break;
+        }
+      }
+      if (!found) {
         somewhereBlocked = true;
         continue;
       }

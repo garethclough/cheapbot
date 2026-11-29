@@ -527,9 +527,11 @@ void Map::countScansThatSeeEachWall()
 // Put rooms the robot has left back exactly as they were (keeping the new id).
 void Map::restoreFrozenRooms()
 {
+    constexpr double STEP_THROUGH = 0.6;   // as RoomBuilder: metres either side of a doorway
     for (const Room& frozen : frozenRooms)
     {
         const Coordinate centre = frozen.centre();
+        bool restored = false;
         for (Room& room : rooms)
         {
             if (room.contains(centre))
@@ -537,8 +539,34 @@ void Map::restoreFrozenRooms()
                 const int id = room.id;
                 room = frozen;
                 room.id = id;
+                restored = true;
                 break;
             }
+        }
+        if (restored)
+            continue;
+        // Not built this time at all (it needed walls shorter than normally
+        // count, say, as the first room can): put it back as it was, and
+        // join it to the doorways that lead into it.
+        Room room = frozen;
+        room.id = static_cast<int>(rooms.size());
+        rooms.push_back(room);
+        for (Doorway& doorway : doorways)
+        {
+            const double dx = doorway.end.x - doorway.start.x;
+            const double dy = doorway.end.y - doorway.start.y;
+            const double length = std::hypot(dx, dy);
+            if (length < 1e-9)
+                continue;
+            const double nx = -dy / length, ny = dx / length;
+            const Coordinate middle{(doorway.start.x + doorway.end.x) * 0.5,
+                                    (doorway.start.y + doorway.end.y) * 0.5};
+            if (doorway.roomA < 0 &&
+                room.contains({middle.x + nx * STEP_THROUGH, middle.y + ny * STEP_THROUGH}))
+                doorway.roomA = room.id;
+            if (doorway.roomB < 0 &&
+                room.contains({middle.x - nx * STEP_THROUGH, middle.y - ny * STEP_THROUGH}))
+                doorway.roomB = room.id;
         }
     }
 }
