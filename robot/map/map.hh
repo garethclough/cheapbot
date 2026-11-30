@@ -42,7 +42,6 @@ public:
     void freezeRoomAt(const Coordinate &p);
     // Where the robot was when each scan was taken.
     const std::vector<Coordinate>& getScanOrigins() const { return scanOrigins; }
-    const std::vector<Scan>& getScans() const { return scans; }
     // The direction of the house's walls (radians, any of the four right
     // angles), once a scan has shown it; see squareToWalls.
     std::optional<double> getWallDirection() const { return wallDirection; }

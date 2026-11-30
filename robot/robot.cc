@@ -28,7 +28,6 @@
 #include <sensor_msgs/point_cloud2_iterator.hpp>
 #include "coordinate.hh"
 #include "pose.hh"
-#include "min_max_xy.hh"
 #include "lidar_message.hh"
 #include "ros2_comms.hh"
 #include "gazebo_comms.hh"
@@ -132,8 +131,6 @@ struct RoomScan {
 Topics topics;
 //gz::transport::Node node;
 //auto pub = node.Advertise<gz::msgs::Twist>(topics.cmd_vel);
-std::optional<float> maxX;
-MinMaxXY limits;
 Mode mode = Mode::STOP;
 // Explore house: after each room scan, go on to the next unvisited room by
 // itself, until there are none left. Rooms visited so far on this run, as a
@@ -874,31 +871,6 @@ std::string radiansToDegreesString(double radians) {
   return std::to_string(radians * 180.0 / M_PI) + "°";
 }
 
-void rotateCoordinates(
-    std::vector<Coordinate>& coordinates,
-    double angle,
-    double originX = 0.0,
-    double originY = 0.0)
-{
-    double cosA = std::cos(angle);
-    double sinA = std::sin(angle);
-
-    for (auto& point : coordinates)
-    {
-        // Translate to origin
-        double x = point.x - originX;
-        double y = point.y - originY;
-
-        // Rotate
-        double newX = x * cosA - y * sinA;
-        double newY = x * sinA + y * cosA;
-
-        // Translate back
-        point.x = newX + originX;
-        point.y = newY + originY;
-    }
-}
-
 // Turn a lidar message into points: relative to the lidar (localPoints) and
 // in the world (worldPoints), assuming the robot is at `pose`.
 Scan buildScan(const gz::msgs::LaserScan &msg, const Pose &pose)
@@ -1011,7 +983,7 @@ void scanRoomLoop() {
           break;
       case RoomScanMode::WAIT_FOR_TURN: {
           double remaining = Pose::normalizeAngle(turnTargetYaw - getCurrentYaw());
-          if (std::fabs(remaining) < 0.003) {        // within ~2 degrees: done
+          if (std::fabs(remaining) < 0.003) {        // within ~0.2 degrees: done
             setSpeed(0.0, 0.0);
             waitingForLidarData = true;
             if (roomScan.currentScan >= roomScan.numScans) {

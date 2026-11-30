@@ -88,6 +88,9 @@ std::vector<Door> DoorFinder::find(const std::vector<Doorway>& doorways,
     return doors;
 }
 
+// True if p is within `margin` metres of an open door's leaf (the line from
+// its hinge to its free edge). FurnitureFinder uses it to leave a door's
+// points out, so an open door isn't taken for a piece of furniture.
 bool DoorFinder::onDoor(const std::vector<Door>& doors, const Coordinate& p, double margin)
 {
     for (const Door& door : doors)

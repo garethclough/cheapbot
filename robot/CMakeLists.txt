@@ -39,7 +39,7 @@ set(MAP_SOURCES
   map/scan_matcher.cc)
 
 if (EXISTS "${CMAKE_SOURCE_DIR}/robot.cc")
-  add_executable(robot robot.cc min_max_xy.cc comms/ros2_comms.cc comms/gazebo_comms.cc
+  add_executable(robot robot.cc comms/ros2_comms.cc comms/gazebo_comms.cc
     ${MAP_SOURCES})
   target_link_libraries(robot
     gz-transport::core
