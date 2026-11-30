@@ -34,28 +34,16 @@
 #include "map.hh"
 #include "geometry.hh"
 #include "scan.hh"
+#include "robot_context.hh"
 
 void loop();
 void handleInterrupt(int signal);
 void setUpGuiCommunication();
 void resetMode();
 bool planNextRoom(std::string &message);
-void cancelDrivingScan();
-std::string radiansToDegreesString(double radians);
 
-// Lidar position ahead of the robot's centre (robot.sdf: chassis at x=0.125
-// in the model, lidar_frame at x=0.2 on the chassis).
-const double LIDAR_OFFSET_X = 0.325;
-Ros2Comms ros2Comms;
-GazeboComms gazeboComms;
-Map map;
-int coordinatesPublisherIndex;
-int wallsPublisherIndex;
-int roomPublisherIndex;
-int roomsPublisherIndex;
-int logPublisherIndex;
-int statusPublisherIndex = -1;
-int posePublisherIndex = -1;
+// The map, where the robot is, the lidar, and the links to Gazebo and the GUI.
+Robot robot;
 
 
 enum class Mode
@@ -83,12 +71,6 @@ enum class RoomScanMode
     WAIT_FOR_ROOM_SCAN = 2,
     TURN = 3,
     WAIT_FOR_TURN = 4,
-};
-
-enum class PoseSource
-{
-    SENSORS = 0,
-    WORLD = 1
 };
 
 struct Topics
@@ -171,16 +153,6 @@ bool planMiddleTrip(std::string &message);
 void startAlign();
 constexpr int MAX_EXPLORE_ROOMS = 20;
 std::mutex dataMutex;
-bool waitingForLidarData = false;
-LidarMessage latestLidarData;
-// The newest lidar scan, always (latestLidarData only holds scans that were
-// asked for): used to check the way ahead is clear while driving.
-LidarMessage obstacleScan;
-bool haveObstacleScan = false;
-// Lidar points the robot has had to stop for, in map coordinates. Route
-// planning keeps clear of them (as well as everything in the map). Cleared
-// by a reset or a new exploration.
-std::vector<Coordinate> obstaclePoints;
 // Times the current trip has been re-planned after finding its way blocked.
 int tripReplans = 0;
 // Backing up after finding the way blocked (see startRecovery).
@@ -188,7 +160,6 @@ enum class Recovery { NONE, BACKING_UP };
 Recovery recovery = Recovery::NONE;
 std::chrono::steady_clock::time_point recoveryUntil;
 constexpr int MAX_REPLANS = 3;   // per trip, then it gives up
-std::atomic<bool> running{true};
 
 RoomScan roomScan;
 
@@ -212,270 +183,38 @@ NextRoomTrip nextRoomTrip;
 // Steps of the stop-and-scan before a doorway (see doorwayScan).
 enum class DoorwayScanStep { NONE, SETTLE, WAIT_FOR_SCAN };
 DoorwayScanStep doorwayScanStep = DoorwayScanStep::NONE;
-// Corrected pose last sent on /robot/pose (odomCb checks for changes against it).
-std::optional<Pose> lastPublishedPose;
-
-float worldX = 0.0;
-float worldY = 0.0;
-
-// Dead-reckoned pose: distance from the wheels, heading from the gyro.
-Pose sensorPose;
-bool haveOdom = false;
-// The last raw /odom pose, to work out how far the wheels moved since.
-Pose lastWheelOdom;
-bool haveWheelOdom = false;
-// Gyro turn (radians) since odomCb last used it, and when it was last read.
-double gyroTurnSinceOdom = 0.0;
-// Recent dead-reckoned poses with their sim times (seconds), newest last, so
-// a lidar scan taken on the move can be paired with where the robot was at
-// that moment rather than a little later. About 3 s at 50 Hz.
-std::deque<std::pair<double, Pose>> sensorPoseHistory;
-constexpr size_t SENSOR_POSE_HISTORY_SIZE = 150;
-double lastImuTime = -1.0;
-bool haveImu = false;
-// The robot's true pose from Gazebo ("world sim" values), set by worldPoseCb:
-// rawWorldPose as Gazebo gives it, worldPose measured from worldOrigin (where
-// the robot was at the last reset), so it uses the same coordinates as the
-// map.
-Pose rawWorldPose;
-Pose worldOrigin;
-Pose worldPose;
-Pose correctedPose;
-Pose mapToOdom; // offset
-bool haveWorldPose = false;
-
-double rawYaw = 0.0;
-double yawOffset = 0.0;
 // Heading to stop at during WAIT_FOR_TURN.
 double turnTargetYaw = 0.0;
-PoseSource poseSource = PoseSource::SENSORS;
 
 // Current step while mode == MOVE_AND_SCAN.
 MoveAndScanStep moveAndScanStep = MoveAndScanStep::TURN;
 
-// Send a drive command: linear = forward m/s, angular = turn rad/s (+ = left).
-void setSpeed(double linear, double angular)
-{
-  // Don't send a move command once shutdown has started, or it could
-  // arrive after the stop command and leave the robot driving.
-  if (!running && (linear != 0.0 || angular != 0.0))
-    return;
-  gazeboComms.setSpeed(linear, angular);
-}
 
-double getCurrentYaw() {
-  return poseSource == PoseSource::SENSORS ? correctedPose.yaw : worldPose.yaw;
-}
 
-// The selected pose source's pose (see getCurrentYaw for locking).
-Pose &getCurrentPose() {
-  return poseSource == PoseSource::SENSORS ? correctedPose : worldPose;
-}
-
-// Only publish when the pose has changed at least this much (0.5 degrees
-// of heading, or 1 cm of position), so a robot sitting still doesn't send
-// the same value 50 times a second.
-constexpr double kYawPublishThreshold = 0.5 * M_PI / 180.0;
-constexpr double kPositionPublishThreshold = 0.01;   // metres
-// World pose last sent on /robot/pose (the corrected one is lastPublishedPose).
-std::optional<Pose> lastPublishedWorldPose;
-
-// Send [sensor x, y, yaw, world x, y, yaw] on /robot/pose.
-// The world values are NaN until Gazebo's pose has arrived.
-// Call with dataMutex held.
-void publishPose()
-{
-  if (posePublisherIndex < 0)
-    return;   // publisher not set up yet
-  const double unknown = std::nan("");
-  std_msgs::msg::Float64MultiArray poseMsg;
-  poseMsg.data = {
-    sensorPose.position.x,
-    sensorPose.position.y,
-    sensorPose.yaw,
-    correctedPose.position.x,
-    correctedPose.position.y,
-    correctedPose.yaw,
-    haveWorldPose ? worldPose.position.x : unknown,
-    haveWorldPose ? worldPose.position.y : unknown,
-    haveWorldPose ? worldPose.yaw : unknown,
-  };
-  ros2Comms.publish(posePublisherIndex, poseMsg);
-  // Store what odomCb compares against (the corrected pose), so a pose that
-  // hasn't changed isn't sent again.
-  lastPublishedPose = correctedPose;
-  if (haveWorldPose)
-    lastPublishedWorldPose = worldPose;
-}
-
-// True if `pose` has turned or moved at least the threshold since `last`
-// was sent (or nothing has been sent yet).
-bool poseChanged(const Pose &pose, const std::optional<Pose> &last)
-{
-  if (!last.has_value())
-    return true;   // nothing sent yet
-  double turned = std::fabs(Pose::normalizeAngle(pose.yaw - last->yaw));
-  double moved = std::hypot(pose.position.x - last->position.x,
-                            pose.position.y - last->position.y);
-  return turned >= kYawPublishThreshold || moved >= kPositionPublishThreshold;
-}
-
-// Send a line of text on /robot/log. The publisher takes a std_msgs String
-// message, not a plain std::string, so wrap the text in one first.
-// A room's name for people, from its number (Room::number, from 1; not its
-// id, which is just its place in the map's list and can change).
-std::string roomLabel(int number)
-{
-  return "room " + std::to_string(number);
-}
-
-void publishLog(const std::string &text)
-{
-  std_msgs::msg::String msg;
-  msg.data = text;
-  ros2Comms.publish(logPublisherIndex, msg);
-  std::cout << text << std::endl;
-}
-
-// Heading (rotation about z, radians) from an orientation quaternion.
-double quatToYaw(const gz::msgs::Quaternion &q)
-{
-  return std::atan2(2.0 * (q.w() * q.z() + q.x() * q.y()),
-                    1.0 - 2.0 * (q.y() * q.y() + q.z() * q.z()));
-}
-
-// Wheel odometry tells us well how far the robot has gone, but its heading
-// drifts a few degrees on every turn (the wheels slip a little), and over a
-// few metres a small heading error becomes a big sideways error. So take only
-// the distance from it, and the heading from the gyro (imuCb), the way real
-// robots do. Without an IMU the wheels' own heading is used.
-// The corrected pose for a dead-reckoned one: rotate by mapToOdom.yaw, then
-// shift by mapToOdom.position (see Pose::transformBetween).
-Pose applyMapToOdom(const Pose &odom)
-{
-  Pose corrected;
-  corrected.yaw = Pose::normalizeAngle(odom.yaw + mapToOdom.yaw);
-  corrected.position.x = mapToOdom.position.x +
-      std::cos(mapToOdom.yaw) * odom.position.x -
-      std::sin(mapToOdom.yaw) * odom.position.y;
-  corrected.position.y = mapToOdom.position.y +
-      std::sin(mapToOdom.yaw) * odom.position.x +
-      std::cos(mapToOdom.yaw) * odom.position.y;
-  return corrected;
-}
-
-// The dead-reckoned pose at sim time `time` (the history entry nearest to
-// it; entries are 20 ms apart). The current pose if there's no history.
-Pose sensorPoseAt(double time)
-{
-  const Pose *best = &sensorPose;
-  double bestGap = std::numeric_limits<double>::infinity();
-  for (const auto &[t, pose] : sensorPoseHistory) {
-    if (std::fabs(t - time) < bestGap) {
-      bestGap = std::fabs(t - time);
-      best = &pose;
-    }
-  }
-  return *best;
-}
-
+// Gazebo's messages arrive on gz-transport's threads: lock, then hand them
+// to the robot.
 void odomCb(const gz::msgs::Odometry &msg)
 {
   std::lock_guard<std::mutex> lock(dataMutex);
-  Pose wheel;
-  wheel.yaw = quatToYaw(msg.pose().orientation());
-  wheel.position.x = msg.pose().position().x();
-  wheel.position.y = msg.pose().position().y();
-
-  if (haveWheelOdom) {
-    // Distance driven since the last message (negative when reversing),
-    // measured along the wheels' heading halfway through the step.
-    double wheelTurn = Pose::normalizeAngle(wheel.yaw - lastWheelOdom.yaw);
-    double wheelMid = lastWheelOdom.yaw + wheelTurn / 2;
-    double dx = wheel.position.x - lastWheelOdom.position.x;
-    double dy = wheel.position.y - lastWheelOdom.position.y;
-    double forward = dx * std::cos(wheelMid) + dy * std::sin(wheelMid);
-
-    double turn = haveImu ? gyroTurnSinceOdom : wheelTurn;
-    gyroTurnSinceOdom = 0.0;
-    double mid = sensorPose.yaw + turn / 2;
-    sensorPose.position.x += forward * std::cos(mid);
-    sensorPose.position.y += forward * std::sin(mid);
-    sensorPose.yaw = Pose::normalizeAngle(sensorPose.yaw + turn);
-  }
-  lastWheelOdom = wheel;
-  haveWheelOdom = true;
-  haveOdom = true;
-
-  double time = msg.header().stamp().sec() + msg.header().stamp().nsec() * 1e-9;
-  sensorPoseHistory.emplace_back(time, sensorPose);
-  if (sensorPoseHistory.size() > SENSOR_POSE_HISTORY_SIZE)
-    sensorPoseHistory.pop_front();
-
-  correctedPose = applyMapToOdom(sensorPose);
-
-  // Publish when it has changed enough (or for the very first reading).
-  if (poseChanged(correctedPose, lastPublishedPose))
-    publishPose();
+  robot.onOdom(msg);
 }
 
-
-
-// Gazebo publishes the pose of every model in the world as one Pose_V
-// message; pick out our robot's.
 void worldPoseCb(const gz::msgs::Pose_V &msg)
 {
   std::lock_guard<std::mutex> lock(dataMutex);
-  for (const gz::msgs::Pose &pose : msg.pose())
-  {
-    if (pose.name() == "robot")   // model name in robot.sdf
-    {
-      rawWorldPose.position.x = pose.position().x();
-      rawWorldPose.position.y = pose.position().y();
-      rawWorldPose.yaw = quatToYaw(pose.orientation());
-      // Relative to worldOrigin: move, then turn by minus its heading.
-      const double dx = rawWorldPose.position.x - worldOrigin.position.x;
-      const double dy = rawWorldPose.position.y - worldOrigin.position.y;
-      const double c = std::cos(worldOrigin.yaw), s = std::sin(worldOrigin.yaw);
-      worldPose.position.x = c * dx + s * dy;
-      worldPose.position.y = -s * dx + c * dy;
-      worldPose.yaw = Pose::normalizeAngle(rawWorldPose.yaw - worldOrigin.yaw);
-      haveWorldPose = true;
-      // Publish when the true heading has changed enough.
-      if (poseChanged(worldPose, lastPublishedWorldPose))
-        publishPose();
-      return;
-    }
-  }
+  robot.onWorldPose(msg);
 }
 
-// Add up how far the gyro says the robot has turned; odomCb uses it.
-void imuCb(const gz::msgs::IMU &_msg)
+void imuCb(const gz::msgs::IMU &msg)
 {
   std::lock_guard<std::mutex> lock(dataMutex);
-  double time = _msg.header().stamp().sec() + _msg.header().stamp().nsec() * 1e-9;
-  if (lastImuTime >= 0.0) {
-    double dt = time - lastImuTime;
-    if (dt > 0.0 && dt < 0.5)    // skip gaps, e.g. after a pause or a reset
-      gyroTurnSinceOdom += _msg.angular_velocity().z() * dt;
-  }
-  lastImuTime = time;
-  haveImu = true;
+  robot.onImu(msg);
 }
 
-void lidarCb(const gz::msgs::LaserScan &_msg)
+void lidarCb(const gz::msgs::LaserScan &msg)
 {
   std::lock_guard<std::mutex> lock(dataMutex);
-  obstacleScan.setMessage(_msg);
-  haveObstacleScan = true;
-  if (!waitingForLidarData)
-    return;
-
-  std::cout << "Got lidar data...\n";
-  latestLidarData.setMessage(_msg);
-
-  waitingForLidarData = false;
-  return;
+  robot.onLidar(msg);
 }
 
 //////////////////////////////////////////////////
@@ -483,9 +222,9 @@ int main(int argc, char **argv)
 {
   // ROBOT_RECORD_MAP=file: record what builds the map, for replay_map.
   if (const char *recordPath = std::getenv("ROBOT_RECORD_MAP"))
-    map.setRecordFile(recordPath);
-  ros2Comms.init("robot");
-  if (!gazeboComms.init(topics.cmd_vel))
+    robot.map.setRecordFile(recordPath);
+  robot.ros2Comms.init("robot");
+  if (!robot.gazeboComms.init(topics.cmd_vel))
   {
       std::cerr << "Failed to advertise " << topics.cmd_vel << "\n";
       return 1;
@@ -498,27 +237,27 @@ int main(int argc, char **argv)
   std::signal(SIGINT, handleInterrupt);   // Ctrl+C
   std::signal(SIGTERM, handleInterrupt);  // kill / pkill
   // Subscribe to a topic by registering a callback.
-  if (!gazeboComms.subscribe(topics.lidar, lidarCb))
+  if (!robot.gazeboComms.subscribe(topics.lidar, lidarCb))
   {
     std::cerr << "Error subscribing to topic [" << topics.lidar << "]" << std::endl;
     return -1;
   }
 
-    if (!gazeboComms.subscribe(topics.imu, imuCb))
+    if (!robot.gazeboComms.subscribe(topics.imu, imuCb))
     {
         std::cerr << "Error subscribing to topic ["
                 << topics.imu << "]" << std::endl;
         return -1;
     }
 
-  if (!gazeboComms.subscribe(topics.odom, odomCb))
+  if (!robot.gazeboComms.subscribe(topics.odom, odomCb))
   {
       std::cerr << "Failed to subscribe to " << topics.odom << "\n";
       return 1;
   }
 
 
-  if (!gazeboComms.subscribe(topics.world_pose, worldPoseCb))
+  if (!robot.gazeboComms.subscribe(topics.world_pose, worldPoseCb))
   {
       std::cerr << "Failed to subscribe to " << topics.world_pose << "\n";
       return 1;
@@ -534,7 +273,7 @@ int main(int argc, char **argv)
     resetMode();
   }
 
-  while (running) {
+  while (robot.running) {
       loop();
       // 20 times a second, so a turn is checked often enough to stop on time.
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -542,13 +281,13 @@ int main(int argc, char **argv)
 
   // ---- Shutdown: leave Gazebo in a clean state ----
   std::cout << "Shutting down..." << std::endl;
-  ros2Comms.shutdown();
+  robot.ros2Comms.shutdown();
 
-  gazeboComms.unsubscribeAll();
+  robot.gazeboComms.unsubscribeAll();
 
   // 2. Stop the robot. The diff-drive plugin keeps using the last command
   //    it received, so without this the robot carries on after we exit.
-  gazeboComms.stop();
+  robot.gazeboComms.stop();
 
   // 3. Publishing is asynchronous: give gz-transport a moment to actually
   //    send the message before the process (and its sockets) go away.
@@ -559,22 +298,6 @@ int main(int argc, char **argv)
   return 0;
 }
 
-// Make where the robot is now (0, 0), facing 0, in every set of coordinates:
-// the sensor, corrected and world poses all start again from here. Anything
-// held in the old coordinates (the map, the obstacles) is cleared.
-void resetCoordinates() {
-  yawOffset = rawYaw;
-  sensorPose.clear();
-  gyroTurnSinceOdom = 0.0;   // lastWheelOdom stays: only movement from now on counts
-  sensorPoseHistory.clear();
-  correctedPose.clear();
-  worldOrigin = rawWorldPose;
-  worldPose.clear();
-  mapToOdom.clear();
-  obstaclePoints.clear();
-  map.clear();
-  publishPose();
-}
 
 void resetMode() {
   mode = Mode::STOP;
@@ -586,9 +309,9 @@ void resetMode() {
   finishedStatus.clear();
   doorwayScanStep = DoorwayScanStep::NONE;
   roomScan.reset();
-  waitingForLidarData = false;
-  setSpeed(0.0, 0.0);   // in case a reset arrives mid-turn
-  resetCoordinates();
+  robot.waitingForLidarData = false;
+  robot.setSpeed(0.0, 0.0);   // in case a reset arrives mid-turn
+  robot.resetCoordinates();
 }
 
 // ---------------------------------------------------------------- commands
@@ -613,13 +336,13 @@ bool cmdStartScan(const Json::Value &, std::string &message)
     message = "Room scan already in progress";
     return false;
   }
-  setSpeed(0.0, 0.0);   // in case a move & scan was mid-turn
+  robot.setSpeed(0.0, 0.0);   // in case a move & scan was mid-turn
   exploringHouse = false;   // a scan by hand ends an exploration
   stopped = false;
   finishedStatus.clear();
   scanRoomName = "this room";
   roomScan.reset();
-  waitingForLidarData = false;
+  robot.waitingForLidarData = false;
   mode = Mode::SCAN_ROOM;
   message = "Room scan started";
   return true;
@@ -639,7 +362,7 @@ bool cmdExploreHouse(const Json::Value &, std::string &message)
     message = "Busy: wait for the current scan or move to finish";
     return false;
   }
-  setSpeed(0.0, 0.0);
+  robot.setSpeed(0.0, 0.0);
   exploringHouse = true;
   stopped = false;
   exploreStart = ExploreStart::LINE_UP;
@@ -648,7 +371,7 @@ bool cmdExploreHouse(const Json::Value &, std::string &message)
   roomsExplored = 0;
   viewpointQueue.clear();
   viewpointsPlanned = false;
-  waitingForLidarData = false;
+  robot.waitingForLidarData = false;
   startAlign();
   message = "Exploring the house: lining up with the walls";
   return true;
@@ -666,9 +389,9 @@ void continueExploring()
     if (planMiddleTrip(plan)) {
       mode = Mode::NEXT_ROOM;
       tripReplans = 0;
-      publishLog("Explore house: " + plan);
+      robot.publishLog("Explore house: " + plan);
     } else {
-      publishLog("Explore house: starting from here (" + plan + ")");
+      robot.publishLog("Explore house: starting from here (" + plan + ")");
       startAlign();
     }
     return;
@@ -676,35 +399,35 @@ void continueExploring()
   // First, scan this room again from other spots, if there are clear ones.
   if (!viewpointsPlanned) {
     viewpointsPlanned = true;
-    publishLog("Explore house: " + planViewpoints());
+    robot.publishLog("Explore house: " + planViewpoints());
   }
   if (nextViewpointTrip(plan)) {
     mode = Mode::NEXT_ROOM;
     tripReplans = 0;
-    publishLog("Explore house: " + plan);
+    robot.publishLog("Explore house: " + plan);
     return;
   }
   roomsExplored++;
   if (roomsExplored >= MAX_EXPLORE_ROOMS) {
     exploringHouse = false;
     finishedStatus = "Stopped exploring after " + std::to_string(roomsExplored) + " rooms";
-    publishLog("Explore house: stopped after " + std::to_string(roomsExplored) + " rooms");
+    robot.publishLog("Explore house: stopped after " + std::to_string(roomsExplored) + " rooms");
     return;
   }
   if (!planNextRoom(plan)) {
     exploringHouse = false;
     finishedStatus = "Finished exploring: " + std::to_string(roomsExplored) +
                      (roomsExplored == 1 ? " room mapped" : " rooms mapped");
-    publishLog("Explore house finished after " + std::to_string(roomsExplored) +
+    robot.publishLog("Explore house finished after " + std::to_string(roomsExplored) +
                (roomsExplored == 1 ? " room: " : " rooms: ") + plan);
     return;
   }
-  map.freezeRoomAt(getCurrentPose().position);
+  robot.map.freezeRoomAt(robot.currentPose().position);
   mode = Mode::NEXT_ROOM;
   tripReplans = 0;
   viewpointsPlanned = false;   // for the room it's going to
   viewpointQueue.clear();
-  publishLog("Explore house: " + plan);
+  robot.publishLog("Explore house: " + plan);
 }
 
 // {"cmd": "move_and_scan", "angle": 90}: turn to angle (degrees), take one
@@ -745,7 +468,7 @@ bool cmdNextRoom(const Json::Value &, std::string &message)
   stopped = false;
   finishedStatus.clear();
   // The robot is leaving this room: fix its walls and outline as they are.
-  map.freezeRoomAt(getCurrentPose().position);
+  robot.map.freezeRoomAt(robot.currentPose().position);
   mode = Mode::NEXT_ROOM;
   tripReplans = 0;
   return true;
@@ -756,23 +479,23 @@ bool cmdNextRoom(const Json::Value &, std::string &message)
 // simply ended.
 bool cmdStop(const Json::Value &, std::string &message)
 {
-  setSpeed(0.0, 0.0);
+  robot.setSpeed(0.0, 0.0);
   if (exploringHouse) {
     if (stopped) {
       message = "Already stopped";
       return false;
     }
     stopped = true;
-    cancelDrivingScan();   // a fix asked for on the move would be stale
+    robot.cancelDrivingScan();   // a fix asked for on the move would be stale
     message = "Stopped: Continue carries on exploring";
-    publishLog("Stopped part way through exploring");
+    robot.publishLog("Stopped part way through exploring");
     return true;
   }
   mode = Mode::STOP;
   roomScan.reset();
   doorwayScanStep = DoorwayScanStep::NONE;
   recovery = Recovery::NONE;
-  waitingForLidarData = false;
+  robot.waitingForLidarData = false;
   message = "Stopped";
   return true;
 }
@@ -786,7 +509,7 @@ bool cmdContinue(const Json::Value &, std::string &message)
   }
   stopped = false;
   message = "Carrying on exploring";
-  publishLog("Carrying on exploring");
+  robot.publishLog("Carrying on exploring");
   return true;
 }
 
@@ -799,7 +522,7 @@ bool cmdPoseSource(const Json::Value &request, std::string &message)
     message = "pose_source needs \"value\": \"sensors\" or \"world\"";
     return false;
   }
-  poseSource = value.asString() == "sensors" ? PoseSource::SENSORS : PoseSource::WORLD;
+  robot.poseSource = value.asString() == "sensors" ? PoseSource::SENSORS : PoseSource::WORLD;
   message = "Pose source set to " + value.asString();
   return true;
 }
@@ -848,144 +571,46 @@ bool handleCommand(const std::string &text, std::string &message)
 
 void setUpGuiCommunication()
 {
-  int commandServiceIndex = ros2Comms.addService("/robot/command", handleCommand);
-  logPublisherIndex = ros2Comms.addPublisher<std_msgs::msg::String>("/robot/log");
-  coordinatesPublisherIndex = ros2Comms.addPublisher<sensor_msgs::msg::PointCloud2>("/robot/coordinates");
-  // Walls found in the map: [start x, start y, end x, end y] per wall, metres.
-  wallsPublisherIndex = ros2Comms.addPublisher<std_msgs::msg::Float64MultiArray>("/robot/walls");
-  // Room size and corners: [area, perimeter, corner1 x, corner1 y, ...].
-  roomPublisherIndex = ros2Comms.addPublisher<std_msgs::msg::Float64MultiArray>("/robot/room");
-  // Rooms and doorways as a JSON string (see Ros2Comms::publishMap).
-  roomsPublisherIndex = ros2Comms.addPublisher<std_msgs::msg::String>("/robot/rooms");
-  posePublisherIndex = ros2Comms.addPublisher<std_msgs::msg::Float64MultiArray>(
-      "/robot/pose", rclcpp::QoS(1).transient_local());
-  // What the robot is doing, for the GUI's status bar, as JSON:
-  // {"text": "Scanning room 2: view 3 of 4", "exploring": true}. Kept for a
-  // GUI that starts later (transient_local), like the pose.
-  statusPublisherIndex = ros2Comms.addPublisher<std_msgs::msg::String>(
-      "/robot/status", rclcpp::QoS(1).transient_local());
-
+  robot.ros2Comms.addService("/robot/command", handleCommand);
+  robot.setUpPublishers();
 }
-
-std::string radiansToDegreesString(double radians) {
-  return std::to_string(radians * 180.0 / M_PI) + "°";
-}
-
-// Turn a lidar message into points: relative to the lidar (localPoints) and
-// in the world (worldPoints), assuming the robot is at `pose`.
-Scan buildScan(const gz::msgs::LaserScan &msg, const Pose &pose)
-{
-  Scan scan;
-  double currentYaw = pose.yaw;
-  double angle = msg.angle_min();
-  double angleIncrement = msg.angle_step();
-  double lx = pose.position.x + LIDAR_OFFSET_X * std::cos(currentYaw);   // lidar position in the world
-  double ly = pose.position.y + LIDAR_OFFSET_X * std::sin(currentYaw);
-  for (int i = 0; i < msg.ranges_size(); i++)
-    {
-        double distance = msg.ranges(i);
-
-        // Ignore invalid readings
-        if (!std::isfinite(distance) ||
-            distance < msg.range_min() ||
-            distance > msg.range_max())
-        {
-            angle += angleIncrement;
-            continue;
-        }
-
-        Coordinate point;
-        Coordinate worldPoint;
-
-        point.x = distance * std::cos(angle);
-        point.y = distance * std::sin(angle);
-
-        worldPoint.x = lx + distance * std::cos(angle + currentYaw);
-        worldPoint.y = ly + distance * std::sin(angle + currentYaw);
-
-        scan.localPoints.push_back(point);
-        scan.worldPoints.push_back(worldPoint);
-
-        angle += angleIncrement;
-    }
-  return scan;
-}
-
-void processLidarData(bool clearCoordinates = true) {
-  const gz::msgs::LaserScan &msg = latestLidarData.getMessage();
-  if (clearCoordinates) {
-    map.clear();
-  }
-  Scan scan;
-  Pose &pose = getCurrentPose();
-  std_msgs::msg::String logMsg;
-  double currentYaw = pose.yaw;
-  logMsg.data = "Current yaw in lidar calc: " + radiansToDegreesString(currentYaw) + " - World yaw: " + radiansToDegreesString(worldPose.yaw);
-  ros2Comms.publish(logPublisherIndex, logMsg);
-  logMsg.data = "Lidar angle min: " + radiansToDegreesString(msg.angle_min()) +
-                ", max: " + radiansToDegreesString(msg.angle_max()) +
-                ", increment: " + radiansToDegreesString(msg.angle_step());
-  ros2Comms.publish(logPublisherIndex, logMsg);
-  scan = buildScan(msg, pose);
-
-  PoseCorrection poseCorrection = map.addScan(scan, pose, poseSource == PoseSource::WORLD);
-  if (poseCorrection.success) {
-    correctedPose = poseCorrection.correctedPose;
-    // mapToOdom takes the odometry pose onto the corrected one (it's what
-    // odomCb applies to sensorPose), so build it from sensorPose, not from
-    // deltaPose, which is only this scan's adjustment. The robot is still
-    // while scanning, so sensorPose is the odometry pose at scan time.
-    mapToOdom = Pose::transformBetween(sensorPose, poseCorrection.correctedPose);
-  }
-  map.update();
-}
-
-// Publish every point in `coordinates` on /robot/coordinates as a point cloud
-// (x, y, z with z = 0), in the "world" frame.
-void publishCoordinates() {
-  MapMessage mapMessage = map.getMessage();
-  ros2Comms.publishMap(coordinatesPublisherIndex, wallsPublisherIndex,
-                       roomPublisherIndex, roomsPublisherIndex, mapMessage);
-  std::cout << "Published coordinates" << std::endl;
-}
-
 
 
 void scanRoomLoop() {
   switch (roomScan.mode)
   {
     case RoomScanMode::INIT:
-      roomScan.startYaw = getCurrentYaw();   // turns are relative to this
-      waitingForLidarData = true;
+      roomScan.startYaw = robot.currentYaw();   // turns are relative to this
+      robot.waitingForLidarData = true;
       roomScan.mode = RoomScanMode::WAIT_FOR_ROOM_SCAN;
       std::cout << "Init room scan..." << std::endl;
       break;
     case RoomScanMode::WAIT_FOR_ROOM_SCAN:
-        if (!waitingForLidarData) {
-          processLidarData(roomScan.currentScan == 0 && roomScan.clearMapFirst);
-          publishCoordinates();
+        if (!robot.waitingForLidarData) {
+          robot.processLidarData(roomScan.currentScan == 0 && roomScan.clearMapFirst);
+          robot.publishCoordinates();
 
           roomScan.currentScan++;
           if (roomScan.currentScan >= roomScan.numScans) {
-            publishLog("Scan complete, rotate to start position");
+            robot.publishLog("Scan complete, rotate to start position");
           }
 
           roomScan.mode = RoomScanMode::TURN;
         }
         break;
       case RoomScanMode::TURN:
-          if (!haveOdom)
+          if (!robot.haveOdom)
             break;    // no heading yet: wait for the first /odom message
           turnTargetYaw = roomScan.getTurnAngle();
-          setSpeed(0.0, 0.5);
+          robot.setSpeed(0.0, 0.5);
           roomScan.mode = RoomScanMode::WAIT_FOR_TURN;
-          publishLog("Turning to: " + radiansToDegreesString(turnTargetYaw) + " deg");
+          robot.publishLog("Turning to: " + radiansToDegreesString(turnTargetYaw) + " deg");
           break;
       case RoomScanMode::WAIT_FOR_TURN: {
-          double remaining = Pose::normalizeAngle(turnTargetYaw - getCurrentYaw());
+          double remaining = Pose::normalizeAngle(turnTargetYaw - robot.currentYaw());
           if (std::fabs(remaining) < 0.003) {        // within ~0.2 degrees: done
-            setSpeed(0.0, 0.0);
-            waitingForLidarData = true;
+            robot.setSpeed(0.0, 0.0);
+            robot.waitingForLidarData = true;
             if (roomScan.currentScan >= roomScan.numScans) {
               roomScan.reset();
               mode = Mode::STOP;
@@ -996,7 +621,7 @@ void scanRoomLoop() {
             }
             std::cout << "Turn done, " << remaining * 180.0 / M_PI
                       << " deg from target" << std::endl;
-            publishLog(radiansToDegreesString(getCurrentYaw()) + " deg");
+            robot.publishLog(radiansToDegreesString(robot.currentYaw()) + " deg");
           } else {
             // Slow down near the end so it doesn't overshoot: speed is
             // proportional to the angle left, capped at 0.5 rad/s, with a
@@ -1004,7 +629,7 @@ void scanRoomLoop() {
             double speed = std::clamp(1.5 * remaining, -0.5, 0.5);
             if (std::fabs(speed) < 0.1)
               speed = std::copysign(0.1, speed);
-            setSpeed(0.0, speed);
+            robot.setSpeed(0.0, speed);
           }
           break;
       }
@@ -1015,7 +640,7 @@ void scanRoomLoop() {
 
 // ---------------------------------------------------------- clear paths
 // What's in the way when planning where to drive: every point mapped so
-// far, and anything the robot has had to stop for (obstaclePoints).
+// far, and anything the robot has had to stop for (Robot::obstaclePoints).
 struct Clearance {
   // A straight leg is clear if nothing is within ROUTE of it: the lane
   // nextRoomLoop checks while driving (half the robot's width, wheels
@@ -1033,7 +658,7 @@ struct Clearance {
   std::vector<Coordinate> obstacles;
 
   explicit Clearance(const MapMessage &mapMessage) : obstacles(mapMessage.coordinates) {
-    obstacles.insert(obstacles.end(), obstaclePoints.begin(), obstaclePoints.end());
+    obstacles.insert(obstacles.end(), robot.obstaclePoints.begin(), robot.obstaclePoints.end());
   }
 
   static double distance(const Coordinate &a, const Coordinate &b) {
@@ -1124,7 +749,7 @@ bool planNextRoom(std::string &message)
   constexpr double EXPLORED_RADIUS = 2.0;   // a scan this close = explored
   constexpr double SIDE_CHECK = 0.6;        // metres off a doorway to test sides
 
-  MapMessage mapMessage = map.getMessage();
+  MapMessage mapMessage = robot.map.getMessage();
   const std::vector<Room> &rooms = mapMessage.rooms;
   const std::vector<Doorway> &doorways = mapMessage.doorways;
   if (rooms.empty()) {
@@ -1132,7 +757,7 @@ bool planNextRoom(std::string &message)
     return false;
   }
 
-  const Pose &pose = getCurrentPose();
+  const Pose &pose = robot.currentPose();
   const Coordinate start = pose.position;
   int currentRoom = -1;
   for (const Room &room : rooms) {
@@ -1179,7 +804,7 @@ bool planNextRoom(std::string &message)
     return n;
   };
   auto visited = [&](int roomId) {
-    for (const Coordinate &origin : map.getScanOrigins())
+    for (const Coordinate &origin : robot.map.getScanOrigins())
       if (rooms[roomId].contains(origin))
         return true;
     return false;
@@ -1336,7 +961,7 @@ bool planNextRoom(std::string &message)
       const Coordinate n = outOf(d, inRoom);
       const Coordinate nominal{m.x + n.x * UNEXPLORED_DEPTH, m.y + n.y * UNEXPLORED_DEPTH};
       bool explored = false;
-      for (const Coordinate &origin : map.getScanOrigins())
+      for (const Coordinate &origin : robot.map.getScanOrigins())
         if (distance(origin, nominal) < EXPLORED_RADIUS)
           explored = true;
       if (explored)
@@ -1451,65 +1076,6 @@ bool planNextRoom(std::string &message)
   return true;
 }
 
-// While driving between rooms, correct the pose once a second from a lidar
-// scan, without adding the scan to the map: square it to the house's walls
-// (heading), then match its points and walls against the map so far
-// (position too). The scan is paired with the dead-reckoned pose from the
-// moment it was taken (sensorPoseAt), so the robot moving on in the
-// meantime doesn't matter. Not while turning hard, though.
-bool drivingScanPending = false;
-
-void cancelDrivingScan()
-{
-  if (drivingScanPending)
-    waitingForLidarData = false;
-  drivingScanPending = false;
-}
-
-void correctPoseWhileDriving(double turnRate)
-{
-  constexpr auto INTERVAL = std::chrono::milliseconds(1000);
-  constexpr double MAX_TURN_RATE = 0.2;   // rad/s
-  constexpr double GAIN = 0.5;   // apply half of each fix, to smooth out noise
-  static std::chrono::steady_clock::time_point lastRequest;
-
-  if (poseSource != PoseSource::SENSORS || std::fabs(turnRate) > MAX_TURN_RATE) {
-    cancelDrivingScan();
-    return;
-  }
-  if (drivingScanPending) {
-    if (waitingForLidarData)
-      return;   // lidarCb hasn't delivered it yet
-    drivingScanPending = false;
-    const gz::msgs::LaserScan &msg = latestLidarData.getMessage();
-    double time = msg.header().stamp().sec() + msg.header().stamp().nsec() * 1e-9;
-    Pose odomAtScan = sensorPoseAt(time);
-    Pose poseAtScan = applyMapToOdom(odomAtScan);
-    PoseCorrection fix = map.locate(buildScan(msg, poseAtScan), poseAtScan);
-    if (!fix.success)
-      return;
-    // The mapToOdom that would make the scan fit, then move halfway to it.
-    Pose target = Pose::transformBetween(odomAtScan, fix.correctedPose);
-    mapToOdom.position.x += GAIN * (target.position.x - mapToOdom.position.x);
-    mapToOdom.position.y += GAIN * (target.position.y - mapToOdom.position.y);
-    mapToOdom.yaw = Pose::normalizeAngle(
-        mapToOdom.yaw + GAIN * Pose::normalizeAngle(target.yaw - mapToOdom.yaw));
-    correctedPose = applyMapToOdom(sensorPose);
-    std::cout << "Driving fix at (" << poseAtScan.position.x << ", " << poseAtScan.position.y
-              << "): dx " << fix.correctedPose.position.x - poseAtScan.position.x
-              << ", dy " << fix.correctedPose.position.y - poseAtScan.position.y << ", "
-              << Pose::normalizeAngle(fix.correctedPose.yaw - poseAtScan.yaw) * 180.0 / M_PI
-              << " deg" << std::endl;
-    return;
-  }
-  auto now = std::chrono::steady_clock::now();
-  if (now - lastRequest >= INTERVAL) {
-    lastRequest = now;
-    drivingScanPending = true;
-    waitingForLidarData = true;   // ask lidarCb for the next scan
-  }
-}
-
 // ------------------------------------------------------- spots in a room
 // A place to stop and scan from in `room`: well away from its walls, with
 // room to turn on the spot.
@@ -1557,8 +1123,8 @@ bool planMiddleTrip(std::string &message)
   constexpr double MAX_RADIUS = 2.5;
   constexpr double ALREADY_THERE = 0.2;
 
-  MapMessage mapMessage = map.getMessage();
-  const Coordinate here = getCurrentPose().position;
+  MapMessage mapMessage = robot.map.getMessage();
+  const Coordinate here = robot.currentPose().position;
   const Room *room = roomAt(mapMessage.rooms, here);
   if (!room) {
     message = "the robot isn't inside a mapped room";
@@ -1611,8 +1177,8 @@ std::string planViewpoints()
 {
   constexpr double MIN_MOVE = 1.2;   // nearer than this to a scan isn't worth it
   viewpointQueue.clear();
-  MapMessage mapMessage = map.getMessage();
-  const Coordinate here = getCurrentPose().position;
+  MapMessage mapMessage = robot.map.getMessage();
+  const Coordinate here = robot.currentPose().position;
   const Clearance clearance(mapMessage);
   const Room *room = roomAt(mapMessage.rooms, here);
   // Spots a quarter turn apart round `centre`, from `from` metres out, each
@@ -1687,13 +1253,13 @@ bool nextViewpointTrip(std::string &message)
   while (!viewpointQueue.empty()) {
     const Coordinate spot = viewpointQueue.front();
     viewpointQueue.pop_front();
-    const Coordinate here = getCurrentPose().position;
-    const Clearance clearance(map.getMessage());
+    const Coordinate here = robot.currentPose().position;
+    const Clearance clearance(robot.map.getMessage());
     if (!tripWithinRoom(clearance, here, spot, viewpointRoomNumber, false)) {
       char text[96];
       std::snprintf(text, sizeof text, "Explore house: no clear way to (%.1f, %.1f), skipping it",
                     spot.x, spot.y);
-      publishLog(text);
+      robot.publishLog(text);
       continue;
     }
     char text[128];
@@ -1718,30 +1284,30 @@ bool alignWaitingForWalls = false;
 // in direction `walls`; stay as it is if that isn't known.
 void aimAtWalls(const std::optional<double> &walls)
 {
-  const double yaw = getCurrentYaw();
+  const double yaw = robot.currentYaw();
   turnTargetYaw = walls ? Pose::normalizeAngle(yaw + std::remainder(*walls - yaw, M_PI / 2))
                         : yaw;
-  publishLog(walls ? "Lining up square to the walls: turning to " +
+  robot.publishLog(walls ? "Lining up square to the walls: turning to " +
                          radiansToDegreesString(turnTargetYaw)
                    : std::string("Can't see which way the walls run; starting as it is"));
 }
 
 void startAlign()
 {
-  setSpeed(0.0, 0.0);
+  robot.setSpeed(0.0, 0.0);
   alignStoppedAt.reset();
-  cancelDrivingScan();
+  robot.cancelDrivingScan();
   mode = Mode::ALIGN;
   if (exploreStart == ExploreStart::LINE_UP) {
     // No map to go by (or one in old coordinates): take a scan to see
     // which way the walls run.
     alignWaitingForWalls = true;
-    waitingForLidarData = true;
-    publishLog("Taking a scan to see which way the walls run");
+    robot.waitingForLidarData = true;
+    robot.publishLog("Taking a scan to see which way the walls run");
     return;
   }
   alignWaitingForWalls = false;
-  aimAtWalls(map.getWallDirection());
+  aimAtWalls(robot.map.getWallDirection());
 }
 
 // Lined up: reset every set of coordinates to here, so the map's axes run
@@ -1752,26 +1318,26 @@ void startFromHere()
   if (firstRoomMiddle) {
     // Where it is from here, in the coordinates about to start: the robot
     // becomes (0, 0), facing along x.
-    const Pose &pose = getCurrentPose();
+    const Pose &pose = robot.currentPose();
     const double dx = firstRoomMiddle->x - pose.position.x;
     const double dy = firstRoomMiddle->y - pose.position.y;
     const double c = std::cos(pose.yaw), s = std::sin(pose.yaw);
     firstRoomMiddle = Coordinate{c * dx + s * dy, -s * dx + c * dy};
   }
-  resetCoordinates();
+  robot.resetCoordinates();
   roomScan.reset();   // clearMapFirst
-  waitingForLidarData = false;
+  robot.waitingForLidarData = false;
   mode = Mode::SCAN_ROOM;
   if (exploreStart == ExploreStart::LINE_UP) {
     exploreStart = ExploreStart::LOOK;
     scanRoomName = "this room (a first look, to find its middle)";
-    publishLog("Explore house: lined up with the walls; coordinates reset. "
+    robot.publishLog("Explore house: lined up with the walls; coordinates reset. "
                "A first look round the room, to find its middle");
     return;
   }
   exploreStart = ExploreStart::DONE;
   scanRoomName = "room 1";
-  publishLog("Explore house: lined up with the walls in the middle of the room; "
+  robot.publishLog("Explore house: lined up with the walls in the middle of the room; "
              "coordinates reset to (0, 0), starting the map from here");
 }
 
@@ -1779,10 +1345,10 @@ void alignLoop()
 {
   constexpr auto SETTLE_TIME = std::chrono::milliseconds(500);
   if (alignWaitingForWalls) {
-    if (waitingForLidarData)
+    if (robot.waitingForLidarData)
       return;   // lidarCb hasn't delivered it yet
     alignWaitingForWalls = false;
-    aimAtWalls(Map::wallDirectionIn(buildScan(latestLidarData.getMessage(), getCurrentPose())));
+    aimAtWalls(Map::wallDirectionIn(Robot::buildScan(robot.latestLidarData.getMessage(), robot.currentPose())));
     return;
   }
   if (alignStoppedAt) {
@@ -1793,16 +1359,16 @@ void alignLoop()
     }
     return;
   }
-  const double remaining = Pose::normalizeAngle(turnTargetYaw - getCurrentYaw());
+  const double remaining = Pose::normalizeAngle(turnTargetYaw - robot.currentYaw());
   if (std::fabs(remaining) < 0.003) {
-    setSpeed(0.0, 0.0);
+    robot.setSpeed(0.0, 0.0);
     alignStoppedAt = std::chrono::steady_clock::now();
     return;
   }
   double speed = std::clamp(1.5 * remaining, -0.5, 0.5);
   if (std::fabs(speed) < 0.1)
     speed = std::copysign(0.1, speed);
-  setSpeed(0.0, speed);
+  robot.setSpeed(0.0, speed);
 }
 
 // The stop-and-scan before a doorway (see NextRoomTrip::scanBefore): stop,
@@ -1815,134 +1381,56 @@ void doorwayScan()
   static std::chrono::steady_clock::time_point stopped;
   switch (doorwayScanStep) {
     case DoorwayScanStep::NONE:
-      setSpeed(0.0, 0.0);
-      cancelDrivingScan();
+      robot.setSpeed(0.0, 0.0);
+      robot.cancelDrivingScan();
       stopped = std::chrono::steady_clock::now();
       doorwayScanStep = DoorwayScanStep::SETTLE;
-      publishLog("At a doorway: stopping to scan before crossing");
+      robot.publishLog("At a doorway: stopping to scan before crossing");
       break;
     case DoorwayScanStep::SETTLE:
       if (std::chrono::steady_clock::now() - stopped >= SETTLE_TIME) {
-        waitingForLidarData = true;   // ask lidarCb for the next scan
+        robot.waitingForLidarData = true;   // ask lidarCb for the next scan
         doorwayScanStep = DoorwayScanStep::WAIT_FOR_SCAN;
       }
       break;
     case DoorwayScanStep::WAIT_FOR_SCAN:
-      if (!waitingForLidarData) {
-        processLidarData(false);   // add to the map, keeping what's there
-        publishCoordinates();
+      if (!robot.waitingForLidarData) {
+        robot.processLidarData(false);   // add to the map, keeping what's there
+        robot.publishCoordinates();
         nextRoomTrip.legScanned = true;
         doorwayScanStep = DoorwayScanStep::NONE;
-        publishLog("Doorway scan done");
+        robot.publishLog("Doorway scan done");
       }
       break;
   }
 }
 
-// ---------------------------------------------------------- the way ahead
-// The robot's size, from the point its pose is given for (between the
-// wheels): it reaches 0.375 m forward and 0.175 m to each side (the wheels).
-// See robot.sdf.
-constexpr double ROBOT_FRONT = 0.375;
-constexpr double ROBOT_HALF_WIDTH = 0.175;
-
-// Lidar point i of the newest scan in the robot's frame (x forward, y left),
-// or false if it's not a real hit. `touching` is set for a reading too close
-// for the lidar to measure: something right against the robot's front.
-bool lidarPoint(const gz::msgs::LaserScan &msg, int i, double &x, double &y, bool &touching)
-{
-  const double angle = msg.angle_min() + i * msg.angle_step();
-  const double r = msg.ranges(i);
-  touching = (r < msg.range_min()) && !std::isnan(r);   // includes -inf
-  if (!std::isfinite(r) || r < msg.range_min() || r > msg.range_max())
-    return false;
-  x = LIDAR_OFFSET_X + r * std::cos(angle);
-  y = r * std::sin(angle);
-  return true;
-}
-
-// How far the robot can drive straight on before hitting something the
-// lidar sees (metres from its front; 0 if something is touching it). Points
-// in the way within `lookAhead` are added to `blocking`, in map coordinates.
-double clearDistanceAhead(double lookAhead, std::vector<Coordinate> &blocking)
-{
-  constexpr double SIDE_MARGIN = 0.07;                        // metres either side
-  constexpr double TOUCHING_ANGLE = 25.0 * M_PI / 180.0;     // straight ahead
-  if (!haveObstacleScan)
-    return std::numeric_limits<double>::infinity();
-  const gz::msgs::LaserScan &msg = obstacleScan.getMessage();
-  const Pose &pose = getCurrentPose();
-  const double c = std::cos(pose.yaw), s = std::sin(pose.yaw);
-  double nearest = std::numeric_limits<double>::infinity();
-  for (int i = 0; i < msg.ranges_size(); ++i) {
-    double x, y;
-    bool touching;
-    if (!lidarPoint(msg, i, x, y, touching)) {
-      if (touching && std::fabs(msg.angle_min() + i * msg.angle_step()) < TOUCHING_ANGLE)
-        nearest = 0.0;
-      continue;
-    }
-    if (x < ROBOT_FRONT - 0.05 || std::fabs(y) > ROBOT_HALF_WIDTH + SIDE_MARGIN)
-      continue;
-    const double ahead = std::max(0.0, x - ROBOT_FRONT);
-    nearest = std::min(nearest, ahead);
-    if (ahead < lookAhead)
-      blocking.push_back({pose.position.x + c * x - s * y, pose.position.y + s * x + c * y});
-  }
-  return nearest;
-}
-
-// True if something the lidar sees is close enough that the robot's front
-// corners would hit it turning on the spot. Those points go in `blocking`.
-bool tooCloseToTurn(std::vector<Coordinate> &blocking)
-{
-  constexpr double TURN_RADIUS = 0.45;   // front corners reach 0.41 m from the wheels' middle
-  if (!haveObstacleScan)
-    return false;
-  const gz::msgs::LaserScan &msg = obstacleScan.getMessage();
-  const Pose &pose = getCurrentPose();
-  const double c = std::cos(pose.yaw), s = std::sin(pose.yaw);
-  bool close = false;
-  for (int i = 0; i < msg.ranges_size(); ++i) {
-    double x, y;
-    bool touching;
-    if (!lidarPoint(msg, i, x, y, touching)) {
-      close = close || touching;
-      continue;
-    }
-    if (std::hypot(x, y) < TURN_RADIUS) {
-      close = true;
-      blocking.push_back({pose.position.x + c * x - s * y, pose.position.y + s * x + c * y});
-    }
-  }
-  return close;
-}
 
 // When the way is blocked: stop, remember what's in the way, back up a
 // little, then plan the trip again from there, round it (planNextRoom keeps
-// clear of obstaclePoints). The robot can't see behind it, so it only backs
+// clear of Robot::obstaclePoints). The robot can't see behind it, so it only backs
 // up a short way, along the way it came.
 
 void startRecovery(const std::string &why, const std::vector<Coordinate> &blocking)
 {
   constexpr auto BACK_UP_TIME = std::chrono::milliseconds(1500);   // 0.15 m at 0.1 m/s
   constexpr std::size_t MAX_OBSTACLE_POINTS = 5000;
-  setSpeed(0.0, 0.0);
-  cancelDrivingScan();
-  obstaclePoints.insert(obstaclePoints.end(), blocking.begin(), blocking.end());
-  if (obstaclePoints.size() > MAX_OBSTACLE_POINTS)
-    obstaclePoints.erase(obstaclePoints.begin(),
-                         obstaclePoints.end() - MAX_OBSTACLE_POINTS);
-  publishLog(why + ": backing up to find another way");
+  robot.setSpeed(0.0, 0.0);
+  robot.cancelDrivingScan();
+  robot.obstaclePoints.insert(robot.obstaclePoints.end(), blocking.begin(), blocking.end());
+  if (robot.obstaclePoints.size() > MAX_OBSTACLE_POINTS)
+    robot.obstaclePoints.erase(robot.obstaclePoints.begin(),
+                         robot.obstaclePoints.end() - MAX_OBSTACLE_POINTS);
+  robot.publishLog(why + ": backing up to find another way");
   recovery = Recovery::BACKING_UP;
   recoveryUntil = std::chrono::steady_clock::now() + BACK_UP_TIME;
 }
 
 void giveUpTrip(const std::string &why)
 {
-  setSpeed(0.0, 0.0);
+  robot.setSpeed(0.0, 0.0);
   mode = Mode::STOP;
-  publishLog("Stopped: " + why);
+  robot.publishLog("Stopped: " + why);
   if (exploringHouse) {
     exploringHouse = false;
     finishedStatus = "Stuck: " + why;
@@ -1951,7 +1439,7 @@ void giveUpTrip(const std::string &why)
 
 void replanAfterBlock()
 {
-  setSpeed(0.0, 0.0);
+  robot.setSpeed(0.0, 0.0);
   recovery = Recovery::NONE;
   doorwayScanStep = DoorwayScanStep::NONE;
   if (++tripReplans > MAX_REPLANS) {
@@ -1960,19 +1448,19 @@ void replanAfterBlock()
   }
   if (nextRoomTrip.middle) {
     // Find another way to the middle of the first room (round what's in the
-    // way, now in obstaclePoints), or failing that start from here.
+    // way, now in Robot::obstaclePoints), or failing that start from here.
     std::string plan;
     if (planMiddleTrip(plan)) {
-      publishLog("New way to the middle: " + plan);
+      robot.publishLog("New way to the middle: " + plan);
     } else {
-      publishLog("Can't get to the middle of the room (" + plan + "); starting from here");
+      robot.publishLog("Can't get to the middle of the room (" + plan + "); starting from here");
       startAlign();
     }
     return;
   }
   if (nextRoomTrip.viewpoint) {
     // Only another look at this room: skip it and carry on.
-    publishLog("Can't get to that spot; skipping it");
+    robot.publishLog("Can't get to that spot; skipping it");
     mode = Mode::STOP;
     if (exploringHouse)
       continueExploring();
@@ -1980,7 +1468,7 @@ void replanAfterBlock()
   }
   std::string plan;
   if (planNextRoom(plan))
-    publishLog("New " + plan);   // "New Route: ..."
+    robot.publishLog("New " + plan);   // "New Route: ..."
   else
     giveUpTrip(plan);
 }
@@ -1999,20 +1487,20 @@ void nextRoomLoop()
 
   if (recovery == Recovery::BACKING_UP) {
     if (std::chrono::steady_clock::now() < recoveryUntil)
-      setSpeed(-0.1, 0.0);
+      robot.setSpeed(-0.1, 0.0);
     else
       replanAfterBlock();
     return;
   }
 
   if (nextRoomTrip.current >= nextRoomTrip.waypoints.size()) {
-    setSpeed(0.0, 0.0);
+    robot.setSpeed(0.0, 0.0);
     mode = Mode::STOP;
     return;
   }
 
   const Coordinate &target = nextRoomTrip.waypoints[nextRoomTrip.current];
-  const Pose &pose = getCurrentPose();
+  const Pose &pose = robot.currentPose();
   const double dx = target.x - pose.position.x;
   const double dy = target.y - pose.position.y;
   const double distance = std::hypot(dx, dy);
@@ -2021,18 +1509,18 @@ void nextRoomLoop()
     nextRoomTrip.current++;
     nextRoomTrip.legScanned = false;
     if (nextRoomTrip.current >= nextRoomTrip.waypoints.size()) {
-      setSpeed(0.0, 0.0);
-      cancelDrivingScan();
+      robot.setSpeed(0.0, 0.0);
+      robot.cancelDrivingScan();
       if (nextRoomTrip.middle) {
-        publishLog("In the middle of the room");
+        robot.publishLog("In the middle of the room");
         startAlign();
         return;
       }
       if (nextRoomTrip.viewpoint)
-        publishLog("Reached another spot in " + roomLabel(nextRoomTrip.targetRoomNumber) +
+        robot.publishLog("Reached another spot in " + roomLabel(nextRoomTrip.targetRoomNumber) +
                    ", scanning from here");
       else
-        publishLog(nextRoomTrip.targetRoomNumber >= 0
+        robot.publishLog(nextRoomTrip.targetRoomNumber >= 0
                        ? "Arrived in " + roomLabel(nextRoomTrip.targetRoomNumber) + ", scanning it"
                        : std::string("Arrived in the next room, scanning it"));
       if (nextRoomTrip.viewpoint)
@@ -2042,10 +1530,10 @@ void nextRoomLoop()
                                                     : std::string("the new room");
       roomScan.reset();
       roomScan.clearMapFirst = false;   // keep the rooms already mapped
-      waitingForLidarData = false;
+      robot.waitingForLidarData = false;
       mode = Mode::SCAN_ROOM;
     } else {
-      publishLog("Next room: reached waypoint " +
+      robot.publishLog("Next room: reached waypoint " +
                  std::to_string(nextRoomTrip.current) + " of " +
                  std::to_string(nextRoomTrip.waypoints.size()));
     }
@@ -2067,17 +1555,17 @@ void nextRoomLoop()
   std::vector<Coordinate> blocking;
   if (std::fabs(headingError) > TURN_FIRST_ANGLE) {
     // Face the waypoint first, turning on the spot.
-    if (tooCloseToTurn(blocking)) {
+    if (robot.tooCloseToTurn(blocking)) {
       startRecovery("Too close to something to turn", blocking);
       return;
     }
     if (std::fabs(turn) < 0.1)
       turn = std::copysign(0.1, turn);
-    setSpeed(0.0, turn);
-    cancelDrivingScan();
+    robot.setSpeed(0.0, turn);
+    robot.cancelDrivingScan();
   } else {
     // Something in the way before the waypoint?
-    const double ahead = clearDistanceAhead(distance, blocking);
+    const double ahead = robot.clearDistanceAhead(distance, blocking);
     if (ahead < MIN_GAP || (ahead < STOP_DISTANCE && ahead < distance)) {
       char why[64];
       std::snprintf(why, sizeof why, "Something in the way %.2f m ahead", ahead);
@@ -2086,8 +1574,8 @@ void nextRoomLoop()
     }
     // Drive towards it, slowing down for the last metre or so.
     double forward = std::clamp(0.8 * distance, 0.1, MAX_SPEED);
-    setSpeed(forward, turn);
-    correctPoseWhileDriving(turn);
+    robot.setSpeed(forward, turn);
+    robot.correctPoseWhileDriving(turn);
   }
 }
 
@@ -2095,33 +1583,33 @@ void moveAndScanLoop() {
   switch (moveAndScanStep)
   {
     case MoveAndScanStep::TURN:
-      if (!haveOdom)
+      if (!robot.haveOdom)
         break;    // no heading yet: wait for the first /odom message
-      publishLog("Move & scan: turning to " + radiansToDegreesString(turnTargetYaw));
+      robot.publishLog("Move & scan: turning to " + radiansToDegreesString(turnTargetYaw));
       moveAndScanStep = MoveAndScanStep::WAIT_FOR_TURN;
       break;
 
     case MoveAndScanStep::WAIT_FOR_TURN: {
       // Same turn control as the room scan.
-      double remaining = Pose::normalizeAngle(turnTargetYaw - getCurrentYaw());
+      double remaining = Pose::normalizeAngle(turnTargetYaw - robot.currentYaw());
       if (std::fabs(remaining) < 0.01) {
-        setSpeed(0.0, 0.0);
-        waitingForLidarData = true;    // ask lidarCb for the next scan
+        robot.setSpeed(0.0, 0.0);
+        robot.waitingForLidarData = true;    // ask lidarCb for the next scan
         moveAndScanStep = MoveAndScanStep::WAIT_FOR_SCAN;
       } else {
         double speed = std::clamp(1.5 * remaining, -0.5, 0.5);
         if (std::fabs(speed) < 0.1)
           speed = std::copysign(0.1, speed);
-        setSpeed(0.0, speed);
+        robot.setSpeed(0.0, speed);
       }
       break;
     }
 
     case MoveAndScanStep::WAIT_FOR_SCAN:
-      if (!waitingForLidarData) {
-        processLidarData(false);   // add to the existing map, don't clear it
-        publishCoordinates();
-        publishLog("Move & scan done at " + radiansToDegreesString(getCurrentYaw()));
+      if (!robot.waitingForLidarData) {
+        robot.processLidarData(false);   // add to the existing map, don't clear it
+        robot.publishCoordinates();
+        robot.publishLog("Move & scan done at " + radiansToDegreesString(robot.currentYaw()));
         mode = Mode::STOP;
       }
       break;
@@ -2176,12 +1664,12 @@ void publishStatus()
   Json::StreamWriterBuilder writer;
   writer["indentation"] = "";
   std::string text = Json::writeString(writer, status);
-  if (text == lastSent || statusPublisherIndex < 0)
+  if (text == lastSent || robot.statusPublisherIndex < 0)
     return;
   lastSent = text;
   std_msgs::msg::String message;
   message.data = text;
-  ros2Comms.publish(statusPublisherIndex, message);
+  robot.ros2Comms.publish(robot.statusPublisherIndex, message);
 }
 
 void loop() {
@@ -2222,5 +1710,5 @@ void loop() {
 
 void handleInterrupt(int signal)
 {
-    running = false;
+    robot.running = false;
 }
