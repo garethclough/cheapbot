@@ -111,10 +111,10 @@ https://gazebosim.org/api/transport/15/messages.html
 # The worlds include the robot from robot.sdf, and world3 uses house_assets.
 # Gazebo only looks for those in the folders listed in GZ_SIM_RESOURCE_PATH,
 # so add the gazebo folder:
-export GZ_SIM_RESOURCE_PATH=$HOME/master/cheapbot/gazebo
+export GZ_SIM_RESOURCE_PATH=$HOME/master/room_measuring_robot/gazebo
 gz sim gazebo/world3.sdf
 # To make it permanent:
-echo 'export GZ_SIM_RESOURCE_PATH=$HOME/master/cheapbot/gazebo' >> ~/.bashrc
+echo 'export GZ_SIM_RESOURCE_PATH=$HOME/master/room_measuring_robot/gazebo' >> ~/.bashrc
 # To remake world3's brick and lawn textures and meshes:
 python3 gazebo/house_assets/make_house_assets.py
 

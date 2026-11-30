@@ -72,12 +72,11 @@ ros2 --help         # should print ROS 2's help
 ## 2. Get the code
 
 ```bash
-git clone https://github.com/garethclough/cheapbot.git
-cd cheapbot
+git clone https://github.com/garethclough/room_measuring_robot.git
+cd room_measuring_robot
 ```
 
-All the commands below are run from this `cheapbot` folder (the repository
-keeps its original name).
+All the commands below are run from this `room_measuring_robot` folder.
 
 **Tell Gazebo where the project's models are.** The worlds include the robot
 from `gazebo/robot.sdf`, and the house uses textures in `gazebo/house_assets`;
@@ -116,7 +115,7 @@ python3 -m venv .venv
 
 ## 5. Run it
 
-Open three terminals, each in the `cheapbot` folder.
+Open three terminals, each in the `room_measuring_robot` folder.
 
 **Terminal 1: Gazebo, with the house**
 
