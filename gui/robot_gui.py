@@ -79,6 +79,34 @@ def room_name(number):
     return f"Room {number}" if number else "an unknown room"
 
 
+def straightening_angle(rooms, walls=()):
+    """The turn (radians, -45 to 45 degrees) that puts the house's walls as
+    near horizontal and vertical as they'll go. The map's axes are wherever
+    the robot was facing when it started, which can leave the plan at an
+    angle. Room sides (or, with no rooms, the walls found) are averaged, the
+    longer ones counting more; multiplying each direction by 4 makes walls at
+    right angles to each other agree instead of cancelling out."""
+    pieces = [(room["corners"][i], room["corners"][(i + 1) % len(room["corners"])])
+              for room in rooms for i in range(len(room["corners"]))]
+    if not pieces:
+        pieces = list(walls)
+    sum_x = sum_y = 0.0
+    for (ax, ay), (bx, by) in pieces:
+        length = math.hypot(bx - ax, by - ay)
+        direction = math.atan2(by - ay, bx - ax)
+        sum_x += length * math.cos(4 * direction)
+        sum_y += length * math.sin(4 * direction)
+    if math.hypot(sum_x, sum_y) < 1e-9:
+        return 0.0
+    return -math.atan2(sum_y, sum_x) / 4
+
+
+def turned(point, angle):
+    """`point` (x, y) turned by `angle` radians about the map's origin."""
+    c, s = math.cos(angle), math.sin(angle)
+    return (point[0] * c - point[1] * s, point[0] * s + point[1] * c)
+
+
 def side_lengths(corners):
     """Lengths of the room's sides, corner 1->2, 2->3, ..., last->1 (metres)."""
     n = len(corners)
@@ -568,7 +596,8 @@ class RobotGUI(QWidget):
             painter.drawText(centre + QPointF(-w / 2, h / 2 - 1), text)
 
     def describe_rooms(self):
-        """One line per room and per doorway, for the text under the map."""
+        """One line per room, doorway and open door, for the text under the map
+        (furniture is only drawn on the map)."""
         if not self.map_rooms:
             return "Rooms: none found yet"
         lines = []
@@ -582,9 +611,6 @@ class RobotGUI(QWidget):
                          f"{room_name(door.get('numberA'))} and {room_name(door.get('numberB'))}")
         for door in self.map_doors:
             lines.append(f"Door, open into {room_name(door.get('roomNumber'))}")
-        for piece in self.map_furniture:
-            lines.append(f"Furniture in {room_name(piece.get('roomNumber'))}: "
-                         f"{piece['width']:.2f} m × {piece['depth']:.2f} m")
         return "\n".join(lines)
 
     @staticmethod
@@ -889,10 +915,19 @@ class RobotGUI(QWidget):
     def paint_plan(self, painter, area, px):
         """Draw the room plan (no raw points) to fit inside `area`. px is the
         size of one screen pixel on this painter, for line widths."""
+        # Turned so the walls run straight across and up the page.
         rooms = [r for r in self.map_rooms if len(r["corners"]) >= 3]
+        angle = straightening_angle(rooms, self.map_walls)
+        rooms = [dict(r, corners=[turned(c, angle) for c in r["corners"]]) for r in rooms]
+        furniture = [dict(f, corners=[turned(c, angle) for c in f["corners"]])
+                     for f in self.map_furniture]
+        doorways = [dict(d, start=turned(d["start"], angle), end=turned(d["end"], angle))
+                    for d in self.map_doorways]
+        doors = [dict(d, hinge=turned(d["hinge"], angle), end=turned(d["end"], angle))
+                 for d in self.map_doors]
         extra = [tuple(c) for r in rooms for c in r["corners"]]
-        extra += [tuple(c) for f in self.map_furniture for c in f["corners"]]
-        extra += [tuple(d[k]) for d in self.map_doorways for k in ("start", "end")]
+        extra += [tuple(c) for f in furniture for c in f["corners"]]
+        extra += [tuple(d[k]) for d in doorways for k in ("start", "end")]
         if not extra:
             return
         xs = [x for x, _ in extra]
@@ -914,7 +949,7 @@ class RobotGUI(QWidget):
         # corner, and for each doorway the ends of its gap in each side.
         gaps = {}
         door_ends = []   # per doorway: [(point at t0, point at t1), ...] one per side
-        for door in self.map_doorways:
+        for door in doorways:
             (sx, sy), (ex, ey) = door["start"], door["end"]
             door_length = math.hypot(ex - sx, ey - sy)
             if door_length < 1e-6:
@@ -996,12 +1031,12 @@ class RobotGUI(QWidget):
         fill.setAlpha(90)
         painter.setPen(QPen(FURNITURE_COLOUR, 1 * px))
         painter.setBrush(fill)
-        for piece in self.map_furniture:
+        for piece in furniture:
             painter.drawPolygon(QPolygonF([to_pixel(x, y) for x, y in piece["corners"]]))
         painter.setBrush(Qt.NoBrush)
 
         # Open doors, with their swing.
-        self.draw_doors(painter, self.map_doors, self.map_doorways, to_pixel, scale, px)
+        self.draw_doors(painter, doors, doorways, to_pixel, scale, px)
 
         # Side lengths, and each room's name and area in the middle.
         for index, room in enumerate(rooms):
