@@ -776,9 +776,10 @@ class RobotGUI(QWidget):
             middle = to_pixel(sum(x for x, _ in corners) / len(corners),
                               sum(y for _, y in corners) / len(corners))
             name = room_name(room.get('number'))
-            width = painter.fontMetrics().horizontalAdvance(name)
+            # Not `width`: to_pixel uses that for the map's width.
+            name_width = painter.fontMetrics().horizontalAdvance(name)
             painter.setPen(QPen(colour, 1))
-            painter.drawText(middle + QPointF(-width / 2, 22), name)
+            painter.drawText(middle + QPointF(-name_width / 2, 22), name)
 
         # Doorways: thick green lines across the opening.
         painter.setPen(QPen(DOORWAY_COLOUR, 5, Qt.SolidLine, Qt.FlatCap))
