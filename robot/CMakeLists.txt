@@ -25,8 +25,11 @@ include_directories(${CMAKE_BINARY_DIR})
 #   map/    building the map from scans: walls, doorways, rooms, furniture,
 #           and the classes they use (Pose, Wall, Room, ...)
 #   comms/  talking to Gazebo (gz-transport) and the GUI (ROS 2)
+#   modes/  what the robot does over time: scanning a room, lining up with
+#           the walls, driving a trip (run by explorer.cc)
 # Headers are found in any of them, so #include "map.hh" works from anywhere.
-include_directories(${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/map ${CMAKE_SOURCE_DIR}/comms)
+include_directories(${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/map ${CMAKE_SOURCE_DIR}/comms
+  ${CMAKE_SOURCE_DIR}/modes)
 
 set(MAP_SOURCES
   map/map.cc
@@ -39,8 +42,9 @@ set(MAP_SOURCES
   map/scan_matcher.cc)
 
 if (EXISTS "${CMAKE_SOURCE_DIR}/robot.cc")
-  add_executable(robot robot.cc robot_context.cc route_planner.cc comms/ros2_comms.cc comms/gazebo_comms.cc
-    ${MAP_SOURCES})
+  add_executable(robot robot.cc robot_context.cc route_planner.cc explorer.cc
+    modes/scan_room_mode.cc modes/align_mode.cc modes/trip_mode.cc modes/move_and_scan_mode.cc
+    comms/ros2_comms.cc comms/gazebo_comms.cc ${MAP_SOURCES})
   target_link_libraries(robot
     gz-transport::core
     rclcpp::rclcpp
