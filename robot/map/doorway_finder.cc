@@ -144,6 +144,40 @@ bool trimToSeeThrough(double& from, double& to, double ux, double uy, double nx,
     return true;
 }
 
+// A gap with a wall right behind it isn't a doorway: it's a second copy of
+// the wall, a few cm off (from a scan placed slightly wrong), with the real
+// wall seen just behind it. Through a real doorway there's the next room (or
+// nothing in range), not a wall. True if points within BEHIND of the line,
+// on either side, cover most of the gap's middle.
+bool wallRightBehind(double from, double to, double ux, double uy, double nx, double ny,
+                     double offset, const std::vector<Coordinate>& points)
+{
+    constexpr double NEAR = 0.03;      // metres: closer is the gap's own line
+    constexpr double BEHIND = 0.35;    // less than a room, more than a wall's thickness
+    constexpr double EDGE = 0.15;      // leave out the gap's ends (jambs)
+    constexpr double BIN = 0.1;        // metres along the gap
+    constexpr double COVERED = 0.6;    // fraction of the bins with points
+
+    const double start = from + EDGE, end = to - EDGE;
+    if (end - start < 2 * BIN)
+        return false;
+    const int bins = static_cast<int>((end - start) / BIN);
+    std::vector<bool> hit(bins, false);
+    for (const Coordinate& p : points)
+    {
+        const double across = std::fabs(nx * p.x + ny * p.y - offset);
+        if (across < NEAR || across > BEHIND)
+            continue;
+        const double along = ux * p.x + uy * p.y;
+        if (along < start || along >= end)
+            continue;
+        const int b = std::min(bins - 1, static_cast<int>((along - start) / BIN));
+        hit[b] = true;
+    }
+    const auto covered = std::count(hit.begin(), hit.end(), true);
+    return covered >= COVERED * bins;
+}
+
 }  // namespace
 
 std::vector<Doorway> DoorwayFinder::find(
@@ -285,6 +319,8 @@ std::vector<Doorway> DoorwayFinder::find(
                 uy * to + ny * candidateOffset};
             if (!gapInClearView(gapStart, gapEnd, nx, ny, candidateOffset,
                                 scanOrigins, allPoints))
+                continue;
+            if (wallRightBehind(from, to, ux, uy, nx, ny, candidateOffset, allPoints))
                 continue;
 
             // A doorway: if it's wide, only the part the robot saw through.
