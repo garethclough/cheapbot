@@ -64,7 +64,7 @@ bool gapInClearView(const Coordinate& gapStart, const Coordinate& gapEnd,
 bool trimToOpenDoor(double& from, double& to, double ux, double uy, double nx, double ny,
                     double offset, const std::vector<Wall>& walls)
 {
-    constexpr double MIN_LEAF = 0.55, MAX_LEAF = 1.2;      // metres long
+    constexpr double MIN_LEAF = 0.45, MAX_LEAF = 1.2;      // metres long (as DoorFinder)
     constexpr double MIN_ANGLE = 15.0 * M_PI / 180.0;      // off the wall's line
     constexpr double HINGE_OFF_LINE = 0.12;                // metres from the line
     constexpr double HINGE_SLACK = 0.15;                   // past the gap's ends

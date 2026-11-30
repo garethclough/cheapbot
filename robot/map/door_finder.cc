@@ -8,10 +8,17 @@ std::vector<Door> DoorFinder::find(const std::vector<Doorway>& doorways,
                                    const std::vector<Wall>& walls,
                                    const std::vector<Room>& rooms)
 {
-    constexpr double MIN_LEAF = 0.55;          // metres: door leaves are about 0.6 to 1 m
+    // Metres: door leaves are about 0.6 to 1 m, but the piece of one found
+    // in the points is often shorter (part of it hidden, or split).
+    constexpr double MIN_LEAF = 0.45;
     constexpr double MAX_LEAF = 1.2;
-    constexpr double HINGE_RANGE = 0.35;       // hinge this near a side of the doorway
-                                               // (allowing for the wall's thickness)
+    // The hinge is at a side of the doorway: within HINGE_ALONG of it along
+    // the wall, and within HINGE_ACROSS across it. The doorway may have been
+    // found on either face of its wall, and the hinge is on the face the
+    // door opens to: across allows for the wall's thickness (0.2 m) and the
+    // door's lining.
+    constexpr double HINGE_ALONG = 0.25;
+    constexpr double HINGE_ACROSS = 0.45;
     const double minSine = std::sin(15.0 * M_PI / 180.0);   // not lying along the wall
     constexpr double STANDS_OUT = 0.2;         // free edge this far out from the wall
 
@@ -28,7 +35,8 @@ std::vector<Door> DoorFinder::find(const std::vector<Doorway>& doorways,
         const double ux = dx / doorwayLength, uy = dy / doorwayLength;
 
         Door best;
-        double bestHingeGap = HINGE_RANGE;
+        constexpr double NONE = std::numeric_limits<double>::max();
+        double bestHingeGap = NONE;
         for (const Wall& wall : walls)
         {
             const double wx = wall.end.x - wall.start.x, wy = wall.end.y - wall.start.y;
@@ -48,7 +56,11 @@ std::vector<Door> DoorFinder::find(const std::vector<Doorway>& doorways,
                     continue;
                 for (const Coordinate& side : sides)
                 {
-                    const double gap = std::hypot(hinge.x - side.x, hinge.y - side.y);
+                    const double along = std::abs(ux * (hinge.x - side.x) + uy * (hinge.y - side.y));
+                    const double across = std::abs(-uy * (hinge.x - side.x) + ux * (hinge.y - side.y));
+                    if (along > HINGE_ALONG || across > HINGE_ACROSS)
+                        continue;
+                    const double gap = std::hypot(along, across);
                     if (gap < bestHingeGap)
                     {
                         bestHingeGap = gap;
@@ -59,7 +71,7 @@ std::vector<Door> DoorFinder::find(const std::vector<Doorway>& doorways,
                 }
             }
         }
-        if (bestHingeGap >= HINGE_RANGE)
+        if (bestHingeGap == NONE)
             continue;   // no door found in this doorway
         best.doorway = static_cast<int>(i);
         const Coordinate middle{(best.hinge.x + best.end.x) / 2, (best.hinge.y + best.end.y) / 2};

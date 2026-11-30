@@ -228,6 +228,17 @@ PoseCorrection Map::addScan(Scan scan, const Pose& scanPose, bool skipMatching) 
         << " deg"
         << std::endl;
 
+    // The robot is standing still for a scan, and the corrections while it
+    // drives keep its pose within a few cm: a much bigger correction is a
+    // wrong match (among a table's and chairs' legs, say), not a real error.
+    constexpr double MAX_CORRECTION = 0.15;   // metres
+    if (result.success &&
+        std::hypot(result.pose.position.x - scanPose.position.x,
+                   result.pose.position.y - scanPose.position.y) > MAX_CORRECTION) {
+        std::cout << "Scan match correction too big to trust: ignored" << std::endl;
+        result.success = false;
+    }
+
     if (!result.success) {
         // No trustworthy match (mostly new ground, say): keep the scan where
         // dead reckoning put it, so the next scan has something to match
