@@ -1,4 +1,4 @@
-# Getting started: FloorScan Bot in Gazebo + ROS 2
+# Getting started: Room Measuring Robot in Gazebo + ROS 2
 
 You already have ROS 2 Jazzy + Gazebo Harmonic working (confirmed earlier with
 the talker/listener test and the TurtleBot3 world). This picks up from there.

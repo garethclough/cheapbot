@@ -1,4 +1,4 @@
-# cheapbot
+# Room Measuring Robot
 
 A simulated robot that explores a house and draws a floor plan of it.
 
@@ -76,7 +76,8 @@ git clone https://github.com/garethclough/cheapbot.git
 cd cheapbot
 ```
 
-All the commands below are run from this `cheapbot` folder.
+All the commands below are run from this `cheapbot` folder (the repository
+keeps its original name).
 
 **Tell Gazebo where the project's models are.** The worlds include the robot
 from `gazebo/robot.sdf`, and the house uses textures in `gazebo/house_assets`;
@@ -163,14 +164,16 @@ either order: the GUI notices when the robot program appears.
 
 | Control | What it does |
 |---|---|
-| **Reset Robot** | Clears the map and makes the robot's current position the new starting point |
-| **Start Scan** | Scans the room the robot is in: four lidar scans, turning 90° between them |
-| **Next Room** | Drives through a doorway to the nearest room not yet visited, and scans it |
-| **Explore House** | Goes to the middle of this room, lines up with the walls and starts a new map there, then scans every room, one after another, until none are left |
-| **Save PDF** | Saves the room plan as a PDF (once the robot has finished exploring) |
-| **Copy all** | Copies all the text in the window to the clipboard |
+| **Reset Robot** | Clears the map and makes the robot's current position the new starting point (not while exploring) |
+| **Explore House** | Goes to the middle of this room, lines up with the walls and starts a new map there, then scans every room, one after another, until none are left (not while exploring) |
+| **Stop** | Stops the robot where it is, part way through exploring |
+| **Continue** | Carries on exploring from where the robot stopped |
+| **Save PDF** | Saves the room plan as a PDF, with the walls straight across and up the page (once the robot has finished exploring) |
+| **Copy all** | (Top right of the info under the map.) Copies the positions and headings, the map and room details and the messages to the clipboard |
 | **Use: Sensors / World sim** | Where the robot's position comes from: its own sensors (wheels, gyro and lidar, like a real robot), or Gazebo's exact position (for testing) |
-| **Angle + Move & Scan** | Turns the robot to an angle and takes one scan |
+
+When exploring has finished, the map is turned so the walls run straight
+across and up, as in the PDF.
 
 The pose table shows the robot's position three ways: **Sensors** (wheels and
 gyro only, which drifts), **Corrected** (after matching the lidar to the map:

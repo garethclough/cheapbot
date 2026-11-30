@@ -3,8 +3,8 @@ import signal
 import math
 from PySide6.QtWidgets import (
     QApplication, QWidget, QPushButton,
-    QTextEdit, QVBoxLayout, QHBoxLayout, QLabel, QDoubleSpinBox,
-    QRadioButton, QButtonGroup, QGridLayout, QFileDialog
+    QTextEdit, QVBoxLayout, QHBoxLayout, QLabel,
+    QRadioButton, QButtonGroup, QGridLayout, QFileDialog, QStyle, QSizePolicy
 )
 from PySide6.QtCore import QTimer, Qt, QPointF, QRectF, QMarginsF
 from PySide6.QtGui import (QPixmap, QPainter, QColor, QPen, QKeySequence, QShortcut,
@@ -46,8 +46,11 @@ STATUS_TOPIC = "/robot/status"
 POSE_SOURCE_SENSORS = "sensors"
 POSE_SOURCE_WORLD = "world"
 
-MAP_SIZE = 400      # bitmap width and height in pixels
+MAP_HEIGHT = 400    # bitmap height in pixels; it's as wide as the window
 MAP_MARGIN = 20     # empty border around the points, in pixels
+# The map always shows at least this much (metres across and up), so at the
+# start, with little or nothing mapped, the robot isn't drawn huge.
+MIN_MAP_SPAN = 5.0
 WALL_COLOUR = QColor(230, 120, 20)   # orange
 CORNER_COLOUR = QColor(150, 60, 190)  # purple
 DOORWAY_COLOUR = QColor(30, 170, 60)  # green
@@ -229,38 +232,55 @@ class RobotGUI(QWidget):
         self.status_sub = ros_node.create_subscription(
             String, STATUS_TOPIC, self.on_status, latest_only)
         self.robot_exploring = False
+        self.robot_stopped = False   # exploring, but stopped by the Stop button
+        # Set when an exploration ends: the map is then drawn turned so the
+        # walls run straight across and up (as the PDF is), instead of at the
+        # angle the robot happened to start at.
+        self.exploring_finished = False
 
-        self.setWindowTitle("Robot Controller")
+        self.setWindowTitle("Room Measuring Robot")
         self.resize(500, 700)
 
-        self.reset_button = QPushButton("Reset Robot")
-        self.reset_button.clicked.connect(self.reset_robot)
+        # Buttons, each with one of Qt's standard icons. Which are enabled
+        # depends on whether the robot is exploring (see update_buttons).
+        def button(text, icon, action, tip):
+            b = QPushButton(self.style().standardIcon(icon), text)
+            b.setToolTip(tip)
+            b.clicked.connect(action)
+            return b
 
-        self.start_scan_button = QPushButton("Start Scan")
-
-        # Labels can only be selected one at a time, so this copies all the
-        # text on screen to the clipboard at once (also Ctrl+Shift+C).
-        self.copy_all_button = QPushButton("Copy all")
-        self.copy_all_button.setToolTip("Copy all the text on screen (Ctrl+Shift+C)")
-        self.copy_all_button.clicked.connect(self.copy_all)
-        QShortcut(QKeySequence("Ctrl+Shift+C"), self, activated=self.copy_all)
-        self.start_scan_button.clicked.connect(self.start_scan)
-
-        # Drive through a doorway into a room not visited yet, and scan it.
-        self.next_room_button = QPushButton("Next Room")
-        self.next_room_button.clicked.connect(self.next_room)
+        self.reset_button = button(
+            "Reset Robot", QStyle.SP_BrowserReload, self.reset_robot,
+            "Clear the map and make where the robot is now the starting point")
 
         # Map the whole house: scan this room, then visit and scan every
         # other room it can reach, one after another, until none are left.
-        self.explore_button = QPushButton("Explore House")
-        self.explore_button.clicked.connect(self.explore_house)
+        self.explore_button = button(
+            "Explore House", QStyle.SP_MediaPlay, self.explore_house,
+            "Map the whole house, room by room")
+
+        # Stop the robot where it is, part way through exploring, and carry
+        # on from there.
+        self.stop_button = button(
+            "Stop", QStyle.SP_MediaStop, self.stop_robot,
+            "Stop the robot where it is (Continue carries on exploring)")
+        self.continue_button = button(
+            "Continue", QStyle.SP_MediaSeekForward, self.continue_robot,
+            "Carry on exploring from where the robot stopped")
 
         # Save the room plan as a PDF. Only when there's a plan to save and
-        # the robot isn't in the middle of exploring (see update_pdf_button).
-        self.pdf_button = QPushButton("Save PDF")
-        self.pdf_button.setToolTip("Save the room plan as a PDF")
-        self.pdf_button.clicked.connect(self.save_pdf)
-        self.pdf_button.setEnabled(False)
+        # the robot isn't in the middle of exploring.
+        self.pdf_button = button(
+            "Save PDF", QStyle.SP_DialogSaveButton, self.save_pdf,
+            "Save the room plan as a PDF")
+
+        # Labels can only be selected one at a time, so this copies all the
+        # text on screen to the clipboard at once (also Ctrl+Shift+C).
+        self.copy_all_button = button(
+            "Copy all", QStyle.SP_FileDialogDetailedView, self.copy_all,
+            "Copy the positions and headings, the map and room details and "
+            "the messages (Ctrl+Shift+C)")
+        QShortcut(QKeySequence("Ctrl+Shift+C"), self, activated=self.copy_all)
 
         # Status bar: what the robot is doing, from /robot/status.
         self.status_label = QLabel("Robot status: waiting for the robot program...")
@@ -314,26 +334,26 @@ class RobotGUI(QWidget):
         self.sim_radio.toggled.connect(
             lambda checked: checked and self.set_pose_source(POSE_SOURCE_WORLD))
 
-        # Angle to turn to (degrees, same 0 as the Yaw display) + go button.
-        self.angle_input = QDoubleSpinBox()
-        self.angle_input.setRange(-180.0, 180.0)
-        self.angle_input.setDecimals(1)
-        self.angle_input.setSingleStep(15.0)
-        self.angle_input.setSuffix("°")
-        self.scan_at_angle_button = QPushButton("Move && Scan")
-        self.scan_at_angle_button.clicked.connect(self.scan_at_angle)
-
         # The map bitmap: a pixmap shown in a label.
+        # As wide as the window (its picture doesn't hold the width open,
+        # so the window can still be made narrower), MAP_HEIGHT high.
         self.map_label = QLabel()
-        self.map_label.setFixedSize(MAP_SIZE, MAP_SIZE)
+        self.map_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.map_label.setFixedHeight(MAP_HEIGHT)
+        self.map_label.setMinimumWidth(200)
         self.map_label.setAlignment(Qt.AlignCenter)
+        # Redraw the map to the new width once the window stops changing size.
+        self.resize_timer = QTimer(self)
+        self.resize_timer.setSingleShot(True)
+        self.resize_timer.timeout.connect(self.redraw_map)
         self.map_info = QLabel(f"Waiting for {COORDINATES_TOPIC}...")
         self.room_info = QLabel("Rooms: --")
         # The map as last drawn, without the robot, and the view it was drawn
         # with (centre x, centre y, pixels per metre). The robot is drawn on a
         # copy of it whenever it moves, so the (slow) map needn't be redrawn.
         self.base_map = None
-        self.map_view = (0.0, 0.0, 1.0)
+        self.map_view = (0.0, 0.0, 1.0, MAP_HEIGHT, MAP_HEIGHT)
+        self.map_angle = 0.0   # radians the map is drawn turned by (see draw_map)
         # Latest robot poses (x, y, yaw), or None until known.
         self.robot_poses = {"corrected": None, "world": None}
         self.robot_moved = False
@@ -345,11 +365,10 @@ class RobotGUI(QWidget):
         layout = QVBoxLayout()
         button_row = QHBoxLayout()
         button_row.addWidget(self.reset_button)
-        button_row.addWidget(self.start_scan_button)
-        button_row.addWidget(self.next_room_button)
         button_row.addWidget(self.explore_button)
+        button_row.addWidget(self.stop_button)
+        button_row.addWidget(self.continue_button)
         button_row.addWidget(self.pdf_button)
-        button_row.addWidget(self.copy_all_button)
         layout.addLayout(button_row)
         layout.addWidget(self.status_label)
 
@@ -365,18 +384,18 @@ class RobotGUI(QWidget):
         pose_row.addWidget(self.heading_dial)
         layout.addLayout(pose_row)
 
-        angle_row = QHBoxLayout()
-        angle_row.addWidget(QLabel("Angle:"))
-        angle_row.addWidget(self.angle_input)
-        angle_row.addWidget(self.scan_at_angle_button)
-        angle_row.addStretch()
-        layout.addLayout(angle_row)
-        layout.addWidget(self.map_label, alignment=Qt.AlignHCenter)
-        layout.addWidget(self.map_info)
+        layout.addWidget(self.map_label)
+        # The info section: map summary, rooms, messages, with Copy all at
+        # its top right (it copies these and the pose table).
+        info_row = QHBoxLayout()
+        info_row.addWidget(self.map_info, 1)
+        info_row.addWidget(self.copy_all_button, 0, Qt.AlignRight | Qt.AlignTop)
+        layout.addLayout(info_row)
         layout.addWidget(self.room_info)
         layout.addWidget(self.messages)
 
         self.setLayout(layout)
+        self.update_buttons()
 
         # Let ROS 2 process replies from inside the Qt event loop: every 50 ms,
         # handle anything that has arrived, without blocking the window.
@@ -409,6 +428,11 @@ class RobotGUI(QWidget):
                 label.setTextInteractionFlags(Qt.TextSelectableByMouse)
 
         self.log("GUI started")
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "resize_timer"):
+            self.resize_timer.start(150)
 
     # ------------------------------------------------------------ commands
 
@@ -468,10 +492,26 @@ class RobotGUI(QWidget):
             status = json.loads(msg.data)
         except json.JSONDecodeError:
             return
+        was_exploring = self.robot_exploring
         self.robot_exploring = bool(status.get("exploring", False))
+        self.robot_stopped = bool(status.get("stopped", False))
+        if was_exploring != self.robot_exploring:
+            # Finished (straighten the map) or started again (back to the
+            # robot's own coordinates while it works).
+            self.exploring_finished = was_exploring
+            self.redraw_map()
         text = status.get("text", "")
         prefix = "Exploring: " if self.robot_exploring else ""
         self.status_label.setText(f"Robot status: {prefix}{text}")
+        self.update_buttons()
+
+    def update_buttons(self):
+        """While the robot is exploring: Stop, or Continue once it's stopped;
+        Reset and Explore House only when it isn't. Then the PDF button."""
+        self.reset_button.setEnabled(not self.robot_exploring)
+        self.explore_button.setEnabled(not self.robot_exploring)
+        self.stop_button.setEnabled(self.robot_exploring and not self.robot_stopped)
+        self.continue_button.setEnabled(self.robot_exploring and self.robot_stopped)
         self.update_pdf_button()
 
     def update_pdf_button(self):
@@ -560,8 +600,7 @@ class RobotGUI(QWidget):
             self.latest_rooms = None
             self.room_info.setText(self.describe_rooms())
             self.update_pdf_button()
-        self.draw_map(self.map_points, self.map_walls, self.map_rooms, self.map_doorways,
-                      self.map_furniture, self.map_doors)
+        self.redraw_map()
 
         timestamp = datetime.now().strftime("%H:%M:%S")
         self.map_info.setText(f"{len(self.map_points)} points, "
@@ -640,8 +679,27 @@ class RobotGUI(QWidget):
             painter.drawArc(QRectF(centre.x() - radius, centre.y() - radius, 2 * radius, 2 * radius),
                             int(open_angle * 16), int(span * 16))
 
+    def redraw_map(self):
+        self.draw_map(self.map_points, self.map_walls, self.map_rooms, self.map_doorways,
+                      self.map_furniture, self.map_doors)
+
     def draw_map(self, points, walls=(), rooms=(), doorways=(), furniture=(), doors=()):
-        pixmap = QPixmap(MAP_SIZE, MAP_SIZE)
+        # Once exploring has finished, turn everything so the walls run
+        # straight across and up (about the start point, which stays put).
+        angle = 0.0
+        if self.exploring_finished:
+            angle = straightening_angle([r for r in rooms if len(r["corners"]) >= 3], walls)
+            t = lambda p: turned(p, angle)
+            points = [t(p) for p in points]
+            walls = [(t(a), t(b)) for a, b in walls]
+            rooms = [dict(r, corners=[t(c) for c in r["corners"]]) for r in rooms]
+            doorways = [dict(d, start=t(d["start"]), end=t(d["end"])) for d in doorways]
+            furniture = [dict(f, corners=[t(c) for c in f["corners"]]) for f in furniture]
+            doors = [dict(d, hinge=t(d["hinge"]), end=t(d["end"])) for d in doors]
+        self.map_angle = angle
+
+        width, height = max(self.map_label.width(), 200), MAP_HEIGHT
+        pixmap = QPixmap(width, height)
         pixmap.fill(QColor("white"))
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.Antialiasing)
@@ -656,15 +714,17 @@ class RobotGUI(QWidget):
         ys = [y for _, y in points] + [y for _, y in extra] + [0.0]
         min_x, max_x = min(xs), max(xs)
         min_y, max_y = min(ys), max(ys)
-        span = max(max_x - min_x, max_y - min_y, 1.0)   # metres; never 0
-        scale = (MAP_SIZE - 2 * MAP_MARGIN) / span      # pixels per metre
+        # Pixels per metre: everything fits, and at least MIN_MAP_SPAN shows
+        # each way.
+        scale = min((width - 2 * MAP_MARGIN) / max(max_x - min_x, MIN_MAP_SPAN),
+                    (height - 2 * MAP_MARGIN) / max(max_y - min_y, MIN_MAP_SPAN))
         centre_x = (min_x + max_x) / 2
         centre_y = (min_y + max_y) / 2
 
         def to_pixel(x, y):
             # World y points up, but pixel y points down, so flip it.
-            px = MAP_SIZE / 2 + (x - centre_x) * scale
-            py = MAP_SIZE / 2 - (y - centre_y) * scale
+            px = width / 2 + (x - centre_x) * scale
+            py = height / 2 - (y - centre_y) * scale
             return QPointF(px, py)
 
         # Rooms: light shading underneath everything else.
@@ -736,13 +796,13 @@ class RobotGUI(QWidget):
 
         # Scale bar: 1 metre, bottom left.
         painter.setPen(QPen(QColor("gray"), 2))
-        bar_start = QPointF(MAP_MARGIN, MAP_SIZE - 8)
+        bar_start = QPointF(MAP_MARGIN, height - 8)
         painter.drawLine(bar_start, bar_start + QPointF(scale, 0))
         painter.drawText(bar_start + QPointF(0, -4), "1 m")
 
         painter.end()
         self.base_map = pixmap
-        self.map_view = (centre_x, centre_y, scale)
+        self.map_view = (centre_x, centre_y, scale, width, height)
         self.show_map_with_robot()
 
     def refresh_robot(self):
@@ -759,13 +819,16 @@ class RobotGUI(QWidget):
         pixmap = QPixmap(self.base_map)   # a copy, so the map underneath stays clean
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.Antialiasing)
-        centre_x, centre_y, scale = self.map_view
+        centre_x, centre_y, scale, width, height = self.map_view
 
         def outline(pose):
             x, y, yaw = pose
+            # Turned with the map (see draw_map).
+            x, y = turned((x, y), self.map_angle)
+            yaw += self.map_angle
             c, s = math.cos(yaw), math.sin(yaw)
-            return QPolygonF([QPointF(MAP_SIZE / 2 + (x + c * px - s * py - centre_x) * scale,
-                                      MAP_SIZE / 2 - (y + s * px + c * py - centre_y) * scale)
+            return QPolygonF([QPointF(width / 2 + (x + c * px - s * py - centre_x) * scale,
+                                      height / 2 - (y + s * px + c * py - centre_y) * scale)
                               for px, py in ROBOT_OUTLINE])
 
         world = self.robot_poses["world"]
@@ -797,34 +860,27 @@ class RobotGUI(QWidget):
         self.map_doorways = []
         self.map_furniture = []
         self.map_doors = []
+        self.exploring_finished = False
         self.update_pdf_button()
         self.room_info.setText("Rooms: --")
         self.draw_map([])
         self.map_info.setText(f"Map cleared, waiting for {COORDINATES_TOPIC}...")
-
-    def scan_at_angle(self):
-        # The reply only says whether it was accepted; progress arrives on
-        # /robot/log.
-        degrees = self.angle_input.value()
-        self.send_command({"cmd": "move_and_scan", "angle": degrees},
-                          f"Move & scan at {degrees:.1f}°")
-
-    def next_room(self):
-        # The robot replies straight away; progress arrives on /robot/log.
-        self.send_command({"cmd": "next_room"}, "Next room")
 
     def explore_house(self):
         # Starts a new map. Progress arrives on /robot/log; "Explore house
         # finished" when there are no rooms left.
         self.send_command({"cmd": "explore_house"}, "Explore house")
 
-    def start_scan(self):
-        self.send_command({"cmd": "start_scan"}, "Start scan")
+    def stop_robot(self):
+        self.send_command({"cmd": "stop"}, "Stop")
+
+    def continue_robot(self):
+        self.send_command({"cmd": "continue"}, "Continue")
 
     def copy_all(self):
         """Copy everything shown in the window to the clipboard as text."""
         source = "World sim" if self.sim_radio.isChecked() else "Sensors"
-        lines = [f"Robot controller - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        lines = [f"Room Measuring Robot - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
                  f"Using: {source}",
                  "",
                  f"{'':<10}{'x':>10}{'y':>10}{'yaw':>10}"]
@@ -862,7 +918,7 @@ class RobotGUI(QWidget):
         writer.setPageLayout(QPageLayout(QPageSize(QPageSize.A4), QPageLayout.Portrait,
                                          QMarginsF(15, 15, 15, 15), QPageLayout.Millimeter))
         writer.setResolution(300)
-        writer.setTitle("Room plan")
+        writer.setTitle("Room plan - Room Measuring Robot")
         width, height = writer.width(), writer.height()   # pixels inside the margins
         px = writer.resolution() / 96.0                      # one screen pixel, in PDF pixels
 
@@ -877,7 +933,7 @@ class RobotGUI(QWidget):
         painter.setFont(QFont("Sans", 10))
         y += painter.fontMetrics().height() * 1.4
         painter.setPen(QColor("gray"))
-        painter.drawText(0, int(y), f"Made by the robot, {datetime.now().strftime('%d %B %Y, %H:%M')}")
+        painter.drawText(0, int(y), f"Made by the Room Measuring Robot, {datetime.now().strftime('%d %B %Y, %H:%M')}")
         painter.setPen(QColor("black"))
         y += painter.fontMetrics().height()
 

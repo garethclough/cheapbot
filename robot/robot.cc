@@ -41,6 +41,7 @@ void handleInterrupt(int signal);
 void setUpGuiCommunication();
 void resetMode();
 bool planNextRoom(std::string &message);
+void cancelDrivingScan();
 std::string radiansToDegreesString(double radians);
 
 // Lidar position ahead of the robot's centre (robot.sdf: chassis at x=0.125
@@ -139,6 +140,9 @@ Mode mode = Mode::STOP;
 // safety limit in case the planner keeps offering the same room.
 bool exploringHouse = false;
 int roomsExplored = 0;
+// Stopped by the GUI's Stop button part way through exploring: everything
+// stays as it is (loop() does nothing) until Continue.
+bool stopped = false;
 // For the status bar: the room being scanned ("room 2"), and how the last
 // exploration ended (shown until something else starts).
 std::string scanRoomName = "this room";
@@ -578,6 +582,7 @@ void resetCoordinates() {
 void resetMode() {
   mode = Mode::STOP;
   exploringHouse = false;
+  stopped = false;
   exploreStart = ExploreStart::DONE;
   tripReplans = 0;
   recovery = Recovery::NONE;
@@ -613,6 +618,7 @@ bool cmdStartScan(const Json::Value &, std::string &message)
   }
   setSpeed(0.0, 0.0);   // in case a move & scan was mid-turn
   exploringHouse = false;   // a scan by hand ends an exploration
+  stopped = false;
   finishedStatus.clear();
   scanRoomName = "this room";
   roomScan.reset();
@@ -638,6 +644,7 @@ bool cmdExploreHouse(const Json::Value &, std::string &message)
   }
   setSpeed(0.0, 0.0);
   exploringHouse = true;
+  stopped = false;
   exploreStart = ExploreStart::LINE_UP;
   firstRoomMiddle.reset();
   finishedStatus.clear();
@@ -717,6 +724,7 @@ bool cmdMoveAndScan(const Json::Value &request, std::string &message)
     return false;
   }
   exploringHouse = false;
+  stopped = false;
   finishedStatus.clear();
   turnTargetYaw = Pose::normalizeAngle(angle.asDouble() * M_PI / 180.0);
   moveAndScanStep = MoveAndScanStep::TURN;
@@ -737,11 +745,51 @@ bool cmdNextRoom(const Json::Value &, std::string &message)
   if (!planNextRoom(message))
     return false;
   exploringHouse = false;   // one room by hand, not the whole house
+  stopped = false;
   finishedStatus.clear();
   // The robot is leaving this room: fix its walls and outline as they are.
   map.freezeRoomAt(getCurrentPose().position);
   mode = Mode::NEXT_ROOM;
   tripReplans = 0;
+  return true;
+}
+
+// {"cmd": "stop"}: stop where it is. Part way through exploring, it waits
+// (turns, scans and trips just pause) until "continue"; anything else is
+// simply ended.
+bool cmdStop(const Json::Value &, std::string &message)
+{
+  setSpeed(0.0, 0.0);
+  if (exploringHouse) {
+    if (stopped) {
+      message = "Already stopped";
+      return false;
+    }
+    stopped = true;
+    cancelDrivingScan();   // a fix asked for on the move would be stale
+    message = "Stopped: Continue carries on exploring";
+    publishLog("Stopped part way through exploring");
+    return true;
+  }
+  mode = Mode::STOP;
+  roomScan.reset();
+  doorwayScanStep = DoorwayScanStep::NONE;
+  recovery = Recovery::NONE;
+  waitingForLidarData = false;
+  message = "Stopped";
+  return true;
+}
+
+// {"cmd": "continue"}: carry on exploring after "stop".
+bool cmdContinue(const Json::Value &, std::string &message)
+{
+  if (!stopped) {
+    message = "Not stopped";
+    return false;
+  }
+  stopped = false;
+  message = "Carrying on exploring";
+  publishLog("Carrying on exploring");
   return true;
 }
 
@@ -768,6 +816,8 @@ const std::map<std::string, CommandHandler> commandHandlers = {
   {"pose_source",   cmdPoseSource},
   {"next_room",     cmdNextRoom},
   {"explore_house", cmdExploreHouse},
+  {"stop",          cmdStop},
+  {"continue",      cmdContinue},
 };
 
 // Parse the JSON, find the handler for "cmd", run it.
@@ -2109,6 +2159,8 @@ void moveAndScanLoop() {
 // One line on what the robot is doing, for the GUI's status bar.
 std::string describeActivity()
 {
+  if (stopped)
+    return "Stopped (press Continue to carry on)";
   switch (mode) {
     case Mode::SCAN_ROOM: {
       int view = std::min(roomScan.currentScan + 1, roomScan.numScans);
@@ -2148,6 +2200,7 @@ void publishStatus()
   Json::Value status;
   status["text"] = describeActivity();
   status["exploring"] = exploringHouse;
+  status["stopped"] = stopped;
   Json::StreamWriterBuilder writer;
   writer["indentation"] = "";
   std::string text = Json::writeString(writer, status);
@@ -2162,6 +2215,8 @@ void publishStatus()
 void loop() {
   std::lock_guard<std::mutex> lock(dataMutex);
   publishStatus();
+  if (stopped)
+    return;   // waiting for Continue (cmdStop stopped the wheels)
 
   // loop() runs 20 times a second, so modes that wait only print when
   // they're first entered, not every time round.
